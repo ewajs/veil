@@ -8,6 +8,7 @@ import { expect, openHarness, test } from './fixtures';
 test('GPU agrees with the CPU reference in free fall', async ({ page }) => {
   await openHarness(page);
   const result = await page.evaluate(() => window.harness!.compare('square', 60, 1 / 60));
+  test.info().annotations.push({ type: 'agreement', description: JSON.stringify(result) });
   expect(result.cpuMeanY).toBeLessThan(1.4 - 4); // it really fell (about 4.9 m in a second)
   expect(result.maxError).toBeLessThan(1e-4);
 });
