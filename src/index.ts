@@ -29,6 +29,7 @@ export type {
   ColliderBase,
   ColliderHandle,
   ColliderSpec,
+  GrabOptions,
   Material,
   PlaneCollider,
   SphereCollider,
@@ -36,5 +37,6 @@ export type {
   WindSpec,
   WorldOptions,
 } from './types';
+export { GRAB_PATCH_MAX } from './model/grabPatch';
 export { createGrid } from './meshes/grid';
 export type { GridMesh, GridOptions } from './meshes/grid';

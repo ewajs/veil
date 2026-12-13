@@ -108,3 +108,12 @@ friction is $\sqrt{\mu_\text{cloth}\,\mu_\text{collider}}$. See
 
 `world.grab(cloth, vertex, target)` holds one vertex at `target` (meters), `world.moveGrab(target)`
 moves it, `world.release()` lets go. One grab per world. Resetting the cloth releases it.
+
+`world.grab(cloth, vertex, target, { radius })` also holds a patch: the vertices within `radius`
+(meters along the fabric at rest; default 0, the vertex alone) follow the hand where they sat
+relative to the grabbed vertex.
+
+| Constant          | Value  | What it is                                                                        |
+| ----------------- | ------ | --------------------------------------------------------------------------------- |
+| `GRAB_PATCH_MAX`  | 256    | most vertices a patch holds (the nearest)                                         |
+| `GRAB_PATCH_TIME` | 0.5 ms | time constant of the pull at the grabbed vertex's side; slower towards the radius |

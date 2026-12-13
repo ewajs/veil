@@ -1,4 +1,5 @@
 import { buildClothModel, type ClothModel } from '../model/cloth';
+import { buildGrabPatch, type GrabPatch } from '../model/grabPatch';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
 import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
@@ -12,6 +13,7 @@ import {
   type ClothSpec,
   type ColliderHandle,
   type ColliderSpec,
+  type GrabOptions,
   type Vec3,
   type WindSpec,
   type WorldOptions,
@@ -59,6 +61,10 @@ interface Grab {
   from: Vec3;
   /** Target at its end. */
   to: Vec3;
+  /** The patch held around it (world indices), or null for a hard grab of one vertex. */
+  readonly patch: GrabPatch | null;
+  /** Whether the patch's offsets from the grabbed vertex have been taken (on the first substep). */
+  captured: boolean;
 }
 
 /** Where the grabbed vertex goes in one substep. */
@@ -67,6 +73,13 @@ export interface SubstepGrab {
   readonly vertex: number;
   /** Where it is at the end of the substep, meters. */
   readonly target: Vec3;
+  /** The patch held around it (world indices), or null. */
+  readonly patch: GrabPatch | null;
+  /**
+   * Whether this substep takes the patch's offsets: each patch vertex's position minus the grabbed
+   * vertex's, at the substep's start. True on the first substep after `grab`.
+   */
+  readonly capture: boolean;
 }
 
 /**
@@ -188,20 +201,53 @@ export abstract class WorldCore {
   /**
    * Grabs one vertex of a cloth and holds it at `target` (meters), as a mouse or a hand would. The
    * vertex follows the target exactly, moving smoothly through each frame's substeps; the rest of the
-   * cloth follows it. One grab at a time: grabbing again lets go of the previous vertex.
+   * cloth follows it. With `options.radius`, a patch around the vertex follows too, keeping the
+   * shape it had when grabbed (see {@link GrabOptions}). One grab at a time: grabbing again lets go
+   * of the previous vertex.
    *
-   * @throws If the cloth is unknown or the vertex out of range.
+   * @throws If the cloth is unknown, the vertex out of range or the radius negative.
    */
-  grab(cloth: ClothHandle, vertex: number, target: Vec3): void {
+  grab(cloth: ClothHandle, vertex: number, target: Vec3, options: GrabOptions = {}): void {
     const range = this.rangeOf(cloth);
     if (!(Number.isInteger(vertex) && vertex >= 0 && vertex < range.vertexCount)) {
       throw new Error(`[veil] vertex ${vertex} is not in cloth ${cloth.id}`);
     }
     if (!target.every(Number.isFinite)) throw new Error('[veil] grab target must be finite');
+    const radius = options.radius ?? 0;
+    if (!(radius >= 0 && Number.isFinite(radius))) {
+      throw new Error('[veil] grab radius must be 0 or more');
+    }
     this.release();
     const world = range.vertexStart + vertex;
+    let patch: GrabPatch | null = null;
+    if (radius > 0) {
+      const model = this.modelOf(cloth);
+      const local = buildGrabPatch(model.restPositions, model.triangles, vertex, radius);
+      if (local.vertices.length > 0) {
+        patch = {
+          vertices: local.vertices.map((v) => v + range.vertexStart),
+          falloff: local.falloff,
+        };
+      }
+    }
     this.setInverseMass(world, 0);
-    this.#grab = { cloth, vertex: world, from: [...target], to: [...target] };
+    if (patch) {
+      // Held vertices are heavier, the more firmly held: the constraints then move the free fabric
+      // around the patch rather than the patch, whose corrections the pull would undo (and the
+      // fabric around it, left stretched, would spring back on release).
+      const rest = this.layout.restState;
+      patch.vertices.forEach((v, k) => {
+        this.setInverseMass(v, rest[4 * v + 3] * (1 - patch.falloff[k]));
+      });
+    }
+    this.#grab = {
+      cloth,
+      vertex: world,
+      from: [...target],
+      to: [...target],
+      patch,
+      captured: false,
+    };
   }
 
   /** Moves the grabbed vertex's target. Does nothing when nothing is grabbed. */
@@ -215,7 +261,9 @@ export abstract class WorldCore {
     const g = this.#grab;
     if (!g) return;
     this.#grab = null;
-    this.setInverseMass(g.vertex, this.layout.restState[4 * g.vertex + 3]);
+    const rest = this.layout.restState;
+    this.setInverseMass(g.vertex, rest[4 * g.vertex + 3]);
+    for (const v of g.patch?.vertices ?? []) this.setInverseMass(v, rest[4 * v + 3]);
   }
 
   /**
@@ -228,7 +276,10 @@ export abstract class WorldCore {
     this.simulate(plan);
     this.time += plan.count * plan.dt;
     for (const c of this.#colliders) c.from = c.to;
-    if (this.#grab) this.#grab.from = this.#grab.to;
+    if (this.#grab) {
+      this.#grab.from = this.#grab.to;
+      this.#grab.captured = true;
+    }
   }
 
   /** Number of colliders. */
@@ -251,6 +302,8 @@ export abstract class WorldCore {
     return {
       vertex: g.vertex,
       target: [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f],
+      patch: g.patch,
+      capture: s === 0 && !g.captured,
     };
   }
 

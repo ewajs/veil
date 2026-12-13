@@ -58,6 +58,25 @@ you left it.
 Grab and drag either cloth in the explorer above: the left one, without attachments, stretches much
 more where you hold it.
 
+## A pinch, not a point
+
+Held by one vertex, the cloth is pulled into a sharp point: everything around the vertex hangs
+from it, and the triangles next to it fold steeply away. Fingers don't hold fabric that way. They
+hold a little patch, and the fabric in it keeps the shape it had.
+
+`world.grab(cloth, vertex, target, { radius })` holds a patch: every vertex within `radius` of the
+grabbed one, measured along the fabric (so a grab on the front of a garment doesn't take the back
+with it). Each substep, after the constraints, each vertex of the patch is pulled towards where it
+sat relative to the grabbed vertex when it was grabbed: firmly next to it, softly towards the
+edge. Held vertices are also made heavier, the more firmly held, so the fabric around the patch
+gives way rather than the patch, and they obey the long-range attachments only as far as they are
+free. The colliders still win over the hand, as over everything else.
+
+The radius should span a few triangles: one smaller than the triangles holds nothing more than the
+vertex. The demo uses 5 cm.
+
+<PinchExplorer />
+
 ## The precise version
 
 **Attachment distances.** Multi-source Dijkstra over the mesh's edges, starting from every pinned
@@ -82,12 +101,30 @@ bending and before collisions, so a collider always wins over a leash.
 ending at fraction $f$ of the frame puts the held vertex at $\mathbf{g}_0 + f(\mathbf{g}_1 -
 \mathbf{g}_0)$, during the prediction step.
 
+**Grab patch.** Dijkstra from the grabbed vertex $c$ over the rest mesh's edges, stopped at the
+radius $r$, gives the patch: each vertex $j$ within distance $d_j < r$ (at most 256, the nearest),
+held with firmness $h_j = 1 - d_j/r$. On the first substep the offsets
+$\mathbf{o}_j = \mathbf{x}_j - \mathbf{x}_c$ are taken from the positions at its start. Every
+substep, after stretch, bending and self-collision and before the leash and colliders,
+
+$$
+\mathbf{x}_j \leftarrow \mathbf{x}_j + \big(1 - e^{-\Delta t\, h_j / \tau}\big)
+\big(\mathbf{g} + \mathbf{o}_j - \mathbf{x}_j\big)
+$$
+
+with $\mathbf{g}$ the substep's target and $\tau$ = `GRAB_PATCH_TIME` = 0.5 ms: a relaxation
+with a time constant, so the hold doesn't depend on the substep. While held, $w_j$ is scaled by
+$1 - h_j$, and the leash moves vertex $j$ by $\min(1, w_j / w_j^\text{rest})$ of its correction:
+fully for free vertices, not at all for the grabbed one (as for pins), in proportion between.
+
 ::: details Where this lives in the code
 
 - `buildAttachments` in `src/model/attachments.ts`: the Dijkstra, at load, on the CPU.
 - `constrainVertices` in `src/cpu/kernels.ts` and `collide.wgsl`: the leash, every substep.
 - `grab`, `moveGrab`, `release` in `src/world/WorldCore.ts`, and the prediction step (`predict` in
   `src/cpu/kernels.ts`, `predict.wgsl`) that moves the held vertex.
+- `buildGrabPatch` in `src/model/grabPatch.ts`: the patch, on the CPU at `grab`. `pullGrabPatch`
+  in `src/cpu/kernels.ts` and `grabPatch.wgsl`: the pull, one thread per patch vertex.
 - `demo/grab.ts`: picking the vertex under the mouse and dragging it on a plane facing the camera.
 - The tests: the long-range attachment and grab tests in `test/collisions.test.ts`.
 

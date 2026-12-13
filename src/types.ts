@@ -193,6 +193,18 @@ export interface ClothHandle {
   readonly id: number;
 }
 
+/** How a grab holds the cloth (see `grab`). */
+export interface GrabOptions {
+  /**
+   * Radius of the patch held around the grabbed vertex, meters along the fabric. 0 (the default)
+   * holds the one vertex, which pulls the cloth into a sharp tent; about 0.03 holds a patch the
+   * size of a pinch, the vertices near the grabbed one following the hand where they sat relative
+   * to it, firmly at the center and softly towards the edge. At most `GRAB_PATCH_MAX` vertices,
+   * the nearest.
+   */
+  readonly radius?: number;
+}
+
 /** Options shared by the GPU and CPU worlds. */
 export interface WorldOptions {
   /**

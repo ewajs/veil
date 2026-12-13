@@ -60,6 +60,20 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.maxError).toBeLessThan(1e-2);
   });
 
+  test('towel dragged by a soft patch around a corner: same positions', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() =>
+      window.harness!.compare('rail', 20, 1 / 60, {
+        drag: { vertex: 0, by: [0.1, 0.15, 0.2], radius: 0.08 },
+      }),
+    );
+    console.log('[agreement] rail soft drag 0.33 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.1);
+    // As the hard drag above: contact with the rail branches.
+    expect(r.meanError).toBeLessThan(5e-4);
+    expect(r.maxError).toBeLessThan(1e-2);
+  });
+
   test('flag with stiffer, multi-pass bending, short run: same positions', async ({ page }) => {
     await openHarness(page);
     const r = await page.evaluate(() =>

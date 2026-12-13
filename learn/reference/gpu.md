@@ -55,7 +55,10 @@ Veil's shaders use no atomics at all: WebKit's Metal backend miscompiles
 `colliders` is rewritten once per frame: up to 64 colliders, each 20 floats (`kind`, `friction`,
 `radius`, padding, then two points for the pose at the last frame and two for the new one; a plane's
 are a point and its normal, a sphere's its center twice). `params` (80 bytes) carries the substep's
-start and end fractions of the frame for blending them, and the grabbed vertex with its target.
+start and end fractions of the frame for blending them, and the grabbed vertex with its target,
+the size of its patch and whether this substep takes the patch's offsets. The patch itself
+(`grabPatch`: each vertex's index and firmness) is written once per grab, and `grabOffsets` is filled
+by the `grabPatch` kernel on the grab's first substep.
 
 `params` holds one slot per substep, 256 bytes apart (WebGPU's uniform offset alignment), bound with
 a dynamic offset, so a whole frame's parameters are written with one `writeBuffer`. `ranges` works

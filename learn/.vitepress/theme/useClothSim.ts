@@ -49,6 +49,8 @@ export interface ClothSim {
   world(): CpuWorld | null;
   /** Current positions of cloth `i` of the scene. */
   positions(i: number): Float32Array | null;
+  /** The world's handle of cloth `i` of the scene (null before mount). */
+  handle(i: number): ClothHandle | null;
 }
 
 /** Frame length the explorers step with, seconds. */
@@ -89,6 +91,7 @@ export function useClothSim(
     },
     world: () => world,
     positions: (i) => (world && handles[i] ? world.positions(handles[i]) : null),
+    handle: (i) => handles[i] ?? null,
   };
 
   /** The panel under canvas pixel `px`, its pixel map, and the pixel's view coordinates. */
