@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../src/cpu/CpuWorld';
 import { createGrid } from '../src/meshes/grid';
-import type { ClothSpec, Material, Vec3 } from '../src/types';
+import { MAX_COLLIDERS, type ClothSpec, type Material, type Vec3 } from '../src/types';
 import { edgeStretch, hangingSquare, hemHeight, lowest, meanSpeed, run, single } from './scenes';
 
 /** Default cloth thickness: how far it keeps from colliders. */
@@ -134,6 +134,21 @@ describe('colliders', () => {
     expect(top).toBeCloseTo(0.9 + 0.4 + THICKNESS, 2); // lifted with the ball
   });
 
+  it('holds MAX_COLLIDERS colliders, every one of them active, and refuses one more', () => {
+    const { world, cloth } = single(flatSheet(16, 1, [0, 0.3, 0]));
+    // Far-away balls fill every slot but the last; the floor is the last, so it only works if the
+    // kernels read the whole list.
+    for (let i = 0; i < MAX_COLLIDERS - 1; i++) {
+      world.addCollider({ kind: 'sphere', center: [10 + i, 0, 0], radius: 0.1 });
+    }
+    world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+    expect(() => world.addCollider({ kind: 'sphere', center: [0, 5, 0], radius: 0.1 })).toThrow(
+      /at most/,
+    );
+    run(world, 1);
+    expect(lowest(world.positions(cloth))).toBeCloseTo(THICKNESS, 4);
+  });
+
   it('checks its input', () => {
     const world = createCpuWorld();
     expect(() => world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 0 })).toThrow();
@@ -143,7 +158,7 @@ describe('colliders', () => {
     expect(() =>
       world.addCollider({ kind: 'capsule', a: [0, 0, 0], b: [1, 0, 0], radius: 1, friction: -1 }),
     ).toThrow();
-    const handles = Array.from({ length: 16 }, () =>
+    const handles = Array.from({ length: MAX_COLLIDERS }, () =>
       world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 }),
     );
     expect(() => world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 })).toThrow();

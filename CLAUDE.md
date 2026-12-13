@@ -84,7 +84,7 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   `wind − v`, so still air damps motion too. No air is simulated: a triangle doesn't shelter the ones
   behind it. Cloth's current breeze (a uniform acceleration added to gravity) sways and billows but
   never flaps: that's the gap this fixes.
-- **Colliders are analytic shapes** (plane, sphere, capsule; up to 16 per world, 20 floats each in
+- **Colliders are analytic shapes** (plane, sphere, capsule; up to 64 per world, 20 floats each in
   a uniform buffer, poses at both ends of the frame blended per substep). One `collide` pass per
   substep, one thread per vertex, after bending: push out to the cloth's `thickness`, then
   position-level Coulomb friction against the surface's motion (Macklin et al. 2014), contact μ the

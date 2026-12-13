@@ -38,13 +38,13 @@ is copied across on the GPU, so they carry on moving.
 | `bendCompliance`      | `array<vec4<f32>>` | edge     | compliance / weight; damping                    |
 | `params`              | uniform `Params`   | substep  | gravity, substep, wind, gustiness, counts, time |
 | `ranges`              | uniform `Range`    | color    | first constraint and count of each color        |
-| `colliders`           | uniform, 16 × 80 B | collider | kind, friction, radius; pose at both frame ends |
+| `colliders`           | uniform, 64 × 80 B | collider | kind, friction, radius; pose at both frame ends |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
 Veil's shaders use no atomics at all: WebKit's Metal backend miscompiles
 `atomicCompareExchangeWeak`, which kept NeDO off iPhones in the Cloth demo.
 
-`colliders` is rewritten once per frame: up to 16 colliders, each 20 floats (`kind`, `friction`,
+`colliders` is rewritten once per frame: up to 64 colliders, each 20 floats (`kind`, `friction`,
 `radius`, padding, then two points for the pose at the last frame and two for the new one; a plane's
 are a point and its normal, a sphere's its center twice). `params` (80 bytes) carries the substep's
 start and end fractions of the frame for blending them, and the grabbed vertex with its target.
