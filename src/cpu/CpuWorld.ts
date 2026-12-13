@@ -1,5 +1,12 @@
 import type { ClothRange, WorldLayout } from '../model/layout';
 import type { SubstepPlan } from '../sim/schedule';
+import {
+  allocateSelfCandidates,
+  findSelfCandidates,
+  SELF_REFRESH_SUBSTEPS,
+  selfCollisionDeltas,
+  type SelfCandidates,
+} from '../sim/selfCollision';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import {
@@ -24,6 +31,8 @@ import {
 export class CpuWorld extends WorldCore {
   #force = new Float32Array(0);
   #bendLambda = new Float32Array(0);
+  #self: SelfCandidates | null = null;
+  #selfDelta = new Float32Array(0);
   #state: CpuState = {
     pos: new Float32Array(0),
     prev: new Float32Array(0),
@@ -83,6 +92,8 @@ export class CpuWorld extends WorldCore {
     this.#state = state;
     this.#force = new Float32Array(4 * next.triangleCount);
     this.#bendLambda = new Float32Array(next.bend.count);
+    this.#self = next.selfGrid.enabled ? allocateSelfCandidates(next) : null;
+    this.#selfDelta = new Float32Array(next.restState.length);
   }
 
   /** @inheritDoc */
@@ -97,7 +108,12 @@ export class CpuWorld extends WorldCore {
   /** @inheritDoc */
   protected simulate(plan: SubstepPlan): void {
     const colliders = this.colliderData();
+    const self = this.#self;
     for (let s = 0; s < plan.count; s++) {
+      if (self && s % SELF_REFRESH_SUBSTEPS === 0) {
+        const horizon = Math.min(SELF_REFRESH_SUBSTEPS, plan.count - s) * plan.dt;
+        findSelfCandidates(this.#state.pos, this.#state.vel, this.layout, horizon, self);
+      }
       const params: SubstepParams = {
         dt: plan.dt,
         gravity: this.options.gravity,
@@ -128,7 +144,11 @@ export class CpuWorld extends WorldCore {
           solveBend(this.#state, bend, start, end, params, this.#bendLambda, i === 0);
         }
       }
-      constrainVertices(this.#state, this.layout, params);
+      if (self) {
+        const { pos, prev } = this.#state;
+        selfCollisionDeltas(pos, prev, this.layout, self.candidates, this.#selfDelta);
+      }
+      constrainVertices(this.#state, this.layout, params, self ? this.#selfDelta : null);
       updateVelocities(this.#state, vertexParams, params);
     }
   }

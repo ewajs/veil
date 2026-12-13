@@ -335,6 +335,8 @@ export function solveBend(
 /**
  * Per-vertex constraints (`collide.wgsl`), after stretch and bending, one vertex at a time:
  *
+ * 0. Self-collision: add the vertex's correction from `selfDelta` (see `selfCollisionDeltas`), when
+ *    given.
  * 1. Long-range attachment: if the vertex is farther from its anchor (its nearest pinned vertex)
  *    than their distance along the fabric at rest, pull it straight back to that distance.
  * 2. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
@@ -342,13 +344,23 @@ export function solveBend(
  * Each vertex writes only itself, so no coloring is needed. Last in the substep, so nothing undoes
  * the collisions.
  */
-export function constrainVertices(state: CpuState, layout: WorldLayout, p: SubstepParams): void {
+export function constrainVertices(
+  state: CpuState,
+  layout: WorldLayout,
+  p: SubstepParams,
+  selfDelta: Float32Array | null = null,
+): void {
   const { pos, prev } = state;
   const { vertexParams, vertexAnchor } = layout;
   const n = pos.length / 4;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
     if (pos[o + 3] <= 0) continue;
+    if (selfDelta) {
+      pos[o] += selfDelta[o];
+      pos[o + 1] += selfDelta[o + 1];
+      pos[o + 2] += selfDelta[o + 2];
+    }
     const anchor = vertexAnchor[i];
     if (anchor !== NO_ANCHOR) {
       const a = 4 * anchor;

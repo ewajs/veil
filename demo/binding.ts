@@ -47,7 +47,9 @@ export class ClothBinding {
     this.#normal = new THREE.BufferAttribute(new Float32Array(rest.positions.length), 3);
     geometry.setAttribute('position', this.#position);
     geometry.setAttribute('normal', this.#normal);
-    if (rest.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(rest.uvs, 2));
+    if (rest.uvs?.length === (2 * rest.positions.length) / 3) {
+      geometry.setAttribute('uv', new THREE.BufferAttribute(rest.uvs, 2));
+    }
     geometry.setIndex(new THREE.BufferAttribute(rest.triangles, 1));
     geometry.computeVertexNormals();
     this.mesh = new THREE.Mesh(geometry, material);

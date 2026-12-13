@@ -1,4 +1,5 @@
-// Per-vertex constraints, after stretch and bending: the long-range attachment to the nearest pinned
+// Per-vertex constraints, after stretch and bending: the self-collision correction (from
+// selfCollide.wgsl; zero without self-collision), the long-range attachment to the nearest pinned
 // vertex, then every collider with thickness and friction. Each thread writes only its own vertex.
 // CPU twin: `constrainVertices` in src/cpu/kernels.ts and `collideVertex` in src/sim/colliders.ts.
 
@@ -18,6 +19,7 @@ struct Collider {
 @group(0) @binding(3) var<storage, read> vertexParams: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> vertexAnchor: array<u32>;
 @group(0) @binding(5) var<uniform> colliders: array<Collider, MAX_COLLIDERS>;
+@group(0) @binding(6) var<storage, read> selfDelta: array<vec4<f32>>;
 
 // Where a collider's surface is relative to a point: outward normal, signed distance, and how far the
 // surface point under it moved between two fractions of the frame.
@@ -64,7 +66,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (p.w <= 0.0) {
     return;
   }
-  var x = p.xyz;
+  var x = p.xyz + selfDelta[i].xyz;
   let vp = vertexParams[i];
 
   // Long-range attachment: no farther from the anchor than along the fabric at rest.

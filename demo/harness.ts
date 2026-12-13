@@ -12,6 +12,7 @@ import {
   type WorldOptions,
 } from '../src';
 import { EXPERIMENTS } from '../src/gpu/GpuWorld';
+import { crossingEdges } from '../test/crossings';
 import { SCENES, type SceneId } from './scenes';
 
 /** How far the GPU's positions are from the CPU reference's, meters. */
@@ -28,6 +29,10 @@ export interface Agreement {
   readonly cpuMoved: number;
   /** GPU milliseconds per frame, measured over the run (submits awaited at the end). */
   readonly gpuMsPerFrame: number;
+  /** Edges of the CPU's final cloth that pass through its triangles (with `crossings`), else 0. */
+  readonly cpuCrossings: number;
+  /** Same for the GPU's. */
+  readonly gpuCrossings: number;
 }
 
 /** Cost of one 60 Hz frame on the GPU for a square cloth of a given size. */
@@ -36,11 +41,15 @@ export interface Timing {
   readonly cells: number;
   /** Vertices in the cloth. */
   readonly vertices: number;
-  /** Compute dispatches per frame, solving constraints color by color. */
+  /** Compute dispatches per frame, solving constraints color by color, without self-collision. */
   readonly dispatches: number;
-  /** GPU milliseconds per frame, color by color (the real solver). */
+  /** GPU milliseconds per frame, color by color (the real solver), without self-collision. */
   readonly coloredMs: number;
-  /** Dispatches per frame with one dispatch per constraint kind (what Jacobi would need). */
+  /** Dispatches per frame with self-collision. */
+  readonly selfDispatches: number;
+  /** GPU milliseconds per frame with self-collision. */
+  readonly selfMs: number;
+  /** Dispatches per frame with one dispatch per constraint kind (Jacobi's; no self-collision). */
   readonly mergedDispatches: number;
   /** GPU milliseconds per frame with one dispatch per kind: the floor a Jacobi solver could reach. */
   readonly mergedMs: number;
@@ -56,6 +65,10 @@ export interface CompareOptions {
   readonly drag?: { readonly vertex: number; readonly by: Vec3 };
   /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
   readonly bendScale?: number;
+  /** Self-collision for the scene's cloth (see `ClothSpec.selfCollision`). Default on. */
+  readonly selfCollision?: boolean;
+  /** Count the edges that pass through the cloth at the end, on both worlds. */
+  readonly crossings?: boolean;
 }
 
 /** What `window.harness` offers the e2e tests. */
@@ -70,7 +83,10 @@ export interface Harness {
     frameDt: number,
     options?: CompareOptions,
   ): Promise<Agreement>;
-  /** Times `frames` frames for square cloths of each size, colored and with one dispatch per kind. */
+  /**
+   * Times `frames` frames for square cloths of each size: colored, with one dispatch per kind (both
+   * without self-collision), and colored with self-collision.
+   */
   timing(sizes: readonly number[], frames: number): Promise<Timing[]>;
 }
 
@@ -89,11 +105,11 @@ async function device(): Promise<GPUDevice> {
 }
 
 /** A square cloth `cells` × `cells`, 1 m wide, hanging from its top edge. */
-function square(cells: number): ClothSpec {
+function square(cells: number, selfCollision: boolean): ClothSpec {
   const g = createGrid({ width: 1, height: 1, columns: cells, rows: cells, center: [0, 1.5, 0] });
   const top = cells * g.stride;
   const pinned = Uint32Array.from({ length: g.stride }, (_, i) => top + i);
-  return { positions: g.positions, triangles: g.triangles, uvs: g.uvs, pinned };
+  return { positions: g.positions, triangles: g.triangles, uvs: g.uvs, pinned, selfCollision };
 }
 
 /** GPU milliseconds per frame over `frames` frames, after a warm-up; and dispatches per frame. */
@@ -123,15 +139,21 @@ function meanY(p: Float32Array): number {
 }
 
 window.harness = {
-  async compare(id, frames, frameDt, { world = {}, wind, drag, bendScale } = {}) {
+  async compare(
+    id,
+    frames,
+    frameDt,
+    { world = {}, wind, drag, bendScale, selfCollision, crossings } = {},
+  ) {
     const scene = SCENES[id]();
-    const spec =
-      bendScale === undefined
-        ? scene.cloth
-        : {
-            ...scene.cloth,
-            bendScale: new Float32Array(scene.cloth.positions.length / 3).fill(bendScale),
-          };
+    const spec: ClothSpec = {
+      ...scene.cloth,
+      selfCollision,
+      bendScale:
+        bendScale === undefined
+          ? undefined
+          : new Float32Array(scene.cloth.positions.length / 3).fill(bendScale),
+    };
     const dev = await device();
     const gpu = await createWorld({ ...world, device: dev });
     const cpu = createCpuWorld(world);
@@ -190,14 +212,17 @@ window.harness = {
       gpuMeanY: meanY(a),
       cpuMoved,
       gpuMsPerFrame,
+      cpuCrossings: crossings ? crossingEdges(spec.triangles, b) : 0,
+      gpuCrossings: crossings ? crossingEdges(spec.triangles, a) : 0,
     };
   },
   async timing(sizes, frames) {
     const dev = await device();
     const out: Timing[] = [];
     for (const cells of sizes) {
-      const spec = square(cells);
+      const spec = square(cells, false);
       const colored = await timeFrames(dev, spec, frames);
+      const self = await timeFrames(dev, square(cells, true), frames);
       EXPERIMENTS.oneDispatchPerKind = true;
       try {
         const merged = await timeFrames(dev, spec, frames);
@@ -206,6 +231,8 @@ window.harness = {
           vertices: spec.positions.length / 3,
           dispatches: colored.dispatches,
           coloredMs: colored.ms,
+          selfDispatches: self.dispatches,
+          selfMs: self.ms,
           mergedDispatches: merged.dispatches,
           mergedMs: merged.ms,
         });

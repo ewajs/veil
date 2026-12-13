@@ -45,6 +45,22 @@ fine under Veil's MIT license; no code was taken from any of them.
   pin by its distance along the mesh, so hanging cloth doesn't over-stretch.
   [Chapter 10](../guide/holding).
 
+## Self-collision
+
+- **Bridson, Fedkiw, Anderson (2002).** _Robust Treatment of Collisions, Contact and Friction for
+  Cloth Animation._ SIGGRAPH. Cloth kept a thickness apart from itself, the side of a contact taken
+  from the start of the step, friction between layers. [Chapter 11](../guide/self-collision).
+- **Müller, Heidelberger, Hennix, Ratcliff (2007).** _Position Based Dynamics_ (above). The
+  point–triangle collision constraint solved by moving positions. [Chapter 11](../guide/self-collision).
+- **Teschner, Heidelberger, Müller, Pomeranets, Gross (2003).** _Optimized Spatial Hashing for
+  Collision Detection of Deformable Objects._ Vision, Modeling and Visualization. Hashing grid cells
+  into a table, with the three primes Veil uses. [Chapter 11](../guide/self-collision).
+- **Batcher (1968).** _Sorting Networks and Their Applications._ AFIPS Spring Joint Computer
+  Conference. The bitonic sort, whose fixed compare pattern suits the GPU.
+  [Chapter 11](../guide/self-collision).
+- **Ericson (2005).** _Real-Time Collision Detection._ Morgan Kaufmann. The closest point on a
+  triangle (section 5.1.5). [Chapter 11](../guide/self-collision).
+
 ## Fabric data
 
 - **Kawabata (1980).** _The Standardization and Analysis of Hand Evaluation._ The KES instruments

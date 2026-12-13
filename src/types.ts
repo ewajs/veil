@@ -106,6 +106,13 @@ export interface ClothSpec {
    * pinned vertices.
    */
   readonly attachments?: boolean | number;
+  /**
+   * Whether the cloth collides with itself (a fold can't pass through the layer under it, a skirt's
+   * back can't go through its front) and with the world's other cloths that also do. Each vertex
+   * keeps {@link Material.thickness} from every triangle that isn't next to it. Default `true`; turn
+   * it off for a flag or any cloth that never folds onto itself, to save its cost.
+   */
+  readonly selfCollision?: boolean;
 }
 
 /** Shared by every collider. */

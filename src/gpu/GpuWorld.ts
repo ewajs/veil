@@ -3,6 +3,13 @@ import type { SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import { COLLIDER_FLOATS } from '../sim/colliders';
+import {
+  SELF_CANDIDATES,
+  SELF_GROUP_VERTICES,
+  SELF_REFRESH_SUBSTEPS,
+  SELF_SORT_BLOCK,
+  type SelfGrid,
+} from '../sim/selfCollision';
 import { MAX_COLLIDERS } from '../types';
 import { NO_GRAB, writeParams, PARAMS_SIZE } from './params';
 import { compileKernels, WORKGROUP_SIZE, type Kernel, type KernelName } from './pipelines';
@@ -40,6 +47,38 @@ export const EXPERIMENTS = { oneDispatchPerKind: false };
 
 /** Size of `Range` in `common.wgsl`, bytes. */
 const RANGE_SIZE = 16;
+
+/** Size of `SelfStep` in `selfGrid.wgsl`, bytes. */
+const SELF_STEP_SIZE = 32;
+
+/**
+ * One pass of the bitonic sort of the self-collision grid: `local` sorts or merges inside each
+ * block in workgroup memory, `global` is one compare distance across blocks. `slot` is its
+ * `SelfStep` in the steps buffer.
+ */
+interface SortPass {
+  readonly kind: 'local' | 'global';
+  readonly slot: number;
+}
+
+/**
+ * The bitonic sort's passes for `n` elements (a power of two, at least one block), and their `(k, j)`
+ * values: one local pass sorts every block, then each larger run size k takes a global pass per
+ * compare distance j of a block or more, and one local pass for the rest.
+ */
+function sortPasses(n: number): { passes: SortPass[]; steps: [number, number][] } {
+  const passes: SortPass[] = [{ kind: 'local', slot: 0 }];
+  const steps: [number, number][] = [[0, 0]];
+  for (let k = 2 * SELF_SORT_BLOCK; k <= n; k *= 2) {
+    for (let j = k / 2; j >= SELF_SORT_BLOCK; j /= 2) {
+      passes.push({ kind: 'global', slot: steps.length });
+      steps.push([k, j]);
+    }
+    passes.push({ kind: 'local', slot: steps.length });
+    steps.push([k, SELF_SORT_BLOCK / 2]);
+  }
+  return { passes, steps };
+}
 
 /** `data`, or 16 zero bytes if it is empty (WebGPU bindings can't be empty). */
 function nonEmpty<T extends Float32Array | Uint32Array>(data: T): T | Uint32Array {
@@ -79,6 +118,20 @@ interface Buffers {
   readonly bendLambda: GPUBuffer;
   /** One `Range` per color run, stretch colors first, then bending. */
   readonly ranges: GPUBuffer;
+  /** Rest positions, for the self-collision search (which skips pairs touching at rest). */
+  readonly restState: GPUBuffer;
+  /** Per vertex: its cloth plus one if it self-collides, else 0. */
+  readonly selfCloth: GPUBuffer;
+  /** Per triangle: which of its edges are on the boundary. */
+  readonly triangleBoundary: GPUBuffer;
+  /** The sorted (key, triangle) pairs, then each hash bucket's first index. */
+  readonly grid: GPUBuffer;
+  /** Per vertex: a count, then up to `SELF_CANDIDATES` triangles. */
+  readonly candidates: GPUBuffer;
+  /** Per vertex: this substep's self-collision correction (zero without self-collision). */
+  readonly selfDelta: GPUBuffer;
+  /** `SelfStep` uniforms: the sort passes, then one per candidate search of a frame. */
+  readonly selfSteps: GPUBuffer;
 }
 
 interface Readback {
@@ -102,6 +155,8 @@ export class GpuWorld extends WorldCore {
   readonly #paramsData: ArrayBuffer;
   readonly #colliders: GPUBuffer;
   #buffers: Buffers | null = null;
+  #sort: SortPass[] = [];
+  #selfStepsData = new ArrayBuffer(0);
   #bindGroups: Partial<Record<KernelName, GPUBindGroup>> = {};
   #readbacks = new Map<number, Readback>();
   #stats: FrameStats = { substeps: 0, dispatches: 0, encodeMs: 0 };
@@ -220,6 +275,7 @@ export class GpuWorld extends WorldCore {
   /** @inheritDoc */
   protected applyLayout(next: WorldLayout, moves: readonly RangeMove[]): void {
     const old = this.#buffers;
+    this.#prepareSelfSteps(next);
     this.#buffers = next.vertexCount > 0 ? this.#createBuffers(next) : null;
     this.#bindGroups = {};
     if (old && this.#buffers && moves.length > 0) {
@@ -284,29 +340,72 @@ export class GpuWorld extends WorldCore {
       0,
       plan.count * this.#paramsStride,
     );
+    const self = this.layout.selfGrid;
+    const searchSlot = (s: number) => this.#sort.length + s / SELF_REFRESH_SUBSTEPS;
+    if (self.enabled) {
+      // One SelfStep per candidate search of this frame, after the sort passes' fixed ones.
+      for (let s = 0; s < plan.count; s += SELF_REFRESH_SUBSTEPS) {
+        const horizon = Math.min(SELF_REFRESH_SUBSTEPS, plan.count - s) * plan.dt;
+        this.#writeSelfStep(self, searchSlot(s), 0, 0, horizon);
+      }
+      const from = this.#sort.length * this.#paramsStride;
+      const searches = Math.ceil(plan.count / SELF_REFRESH_SUBSTEPS);
+      this.#device.queue.writeBuffer(
+        this.#requireBuffers().selfSteps,
+        from,
+        this.#selfStepsData,
+        from,
+        searches * this.#paramsStride,
+      );
+    }
 
     const groups = (n: number) => Math.ceil(n / WORKGROUP_SIZE);
     let dispatches = 0;
     const encoder = this.#device.createCommandEncoder({ label: 'veil.step' });
     const pass = encoder.beginComputePass({ label: 'veil.substeps' });
-    const run = (name: KernelName, offsets: number[], count: number) => {
+    const run = (
+      name: KernelName,
+      offsets: number[],
+      count: number,
+      workgroups = groups(count),
+    ) => {
       if (count === 0) return;
       pass.setPipeline(this.#kernels[name].pipeline);
       pass.setBindGroup(0, this.#bindGroups[name], offsets);
-      pass.dispatchWorkgroups(groups(count));
+      pass.dispatchWorkgroups(workgroups);
       dispatches++;
+    };
+    const stride = this.#paramsStride;
+    // Self-collision candidate search: hash, sort, mark the buckets, find each vertex's triangles.
+    const search = (offset: number, s: number) => {
+      const step = searchSlot(s) * stride;
+      const n = self.sortedCount;
+      run('selfKeys', [offset, step], n);
+      for (const p of this.#sort) {
+        if (p.kind === 'local')
+          run('selfSortLocal', [offset, p.slot * stride], n, n / SELF_SORT_BLOCK);
+        else run('selfSort', [offset, p.slot * stride], n);
+      }
+      run('selfCells', [offset, step], n);
+      run(
+        'selfCandidates',
+        [offset, step],
+        vertexCount,
+        Math.ceil(vertexCount / SELF_GROUP_VERTICES),
+      );
     };
     const stretchColors = stretch.colorStart.length - 1;
     const bendColors = bend.colorStart.length - 1;
-    const stride = this.#paramsStride;
     for (let s = 0; s < plan.count; s++) {
       const offset = s * stride;
+      if (self.enabled && s % SELF_REFRESH_SUBSTEPS === 0) search(offset, s);
       run('aero', [offset], triangleCount);
       run('predict', [offset], vertexCount);
       if (EXPERIMENTS.oneDispatchPerKind) {
         // The two whole-set ranges sit after the color runs (see #rangesData).
         run('stretch', [offset, (stretchColors + 2 * bendColors) * stride], stretch.count);
         run('bend', [offset, (stretchColors + 2 * bendColors + 1) * stride], bend.count);
+        if (self.enabled) run('selfCollide', [offset], vertexCount);
         run('collide', [offset], vertexCount);
         run('velocities', [offset], vertexCount);
         continue;
@@ -323,6 +422,7 @@ export class GpuWorld extends WorldCore {
           run('bend', [offset, (base + c) * this.#paramsStride], count);
         }
       }
+      if (self.enabled) run('selfCollide', [offset], vertexCount);
       run('collide', [offset], vertexCount);
       run('velocities', [offset], vertexCount);
     }
@@ -394,7 +494,56 @@ export class GpuWorld extends WorldCore {
       bendCompliance: make('bendCompliance', nonEmpty(layout.bend.compliance), storage),
       bendLambda: make('bendLambda', new Float32Array(Math.max(1, layout.bend.count)), storage),
       ranges: make('ranges', this.#rangesData(layout), GPUBufferUsage.UNIFORM),
+      restState: make('restState', layout.restState, storage),
+      selfCloth: make('selfCloth', layout.selfCloth, storage),
+      triangleBoundary: make('triangleBoundary', layout.triangleBoundary, storage),
+      grid: make(
+        'grid',
+        4 * (2 * layout.selfGrid.sortedCount + layout.selfGrid.hashSize),
+        GPUBufferUsage.STORAGE,
+      ),
+      candidates: make(
+        'candidates',
+        4 * (SELF_CANDIDATES + 1) * layout.vertexCount,
+        GPUBufferUsage.STORAGE,
+      ),
+      selfDelta: make('selfDelta', 16 * layout.vertexCount, GPUBufferUsage.STORAGE),
+      selfSteps: make(
+        'selfSteps',
+        new Uint8Array(this.#selfStepsData),
+        GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      ),
     };
+  }
+
+  /**
+   * Lays out the `SelfStep` uniforms for a layout, `#paramsStride` bytes apart (dynamic offsets): the
+   * sort passes' `(k, j)` first, then room for one candidate search per {@link SELF_REFRESH_SUBSTEPS}
+   * substeps of the longest frame, whose `horizon` each frame fills in.
+   */
+  #prepareSelfSteps(layout: WorldLayout): void {
+    const { passes, steps } = sortPasses(layout.selfGrid.sortedCount);
+    this.#sort = passes;
+    const searches = Math.ceil(this.maxSubsteps / SELF_REFRESH_SUBSTEPS);
+    this.#selfStepsData = new ArrayBuffer((steps.length + searches) * this.#paramsStride);
+    const grid = layout.selfGrid;
+    steps.forEach(([k, j], slot) => this.#writeSelfStep(grid, slot, k, j, 0));
+    for (let i = 0; i < searches; i++) this.#writeSelfStep(grid, steps.length + i, 0, 0, 0);
+  }
+
+  /** Writes `SelfStep` number `slot` (see `selfGrid.wgsl`) for grid `g`. */
+  #writeSelfStep(g: SelfGrid, slot: number, k: number, j: number, horizon: number): void {
+    const offset = slot * this.#paramsStride;
+    const f = new Float32Array(this.#selfStepsData, offset, SELF_STEP_SIZE / 4);
+    const u = new Uint32Array(this.#selfStepsData, offset, SELF_STEP_SIZE / 4);
+    f[0] = g.cellSize;
+    f[1] = g.searchRadius;
+    u[2] = g.hashSize - 1;
+    u[3] = g.sortedCount;
+    f[4] = horizon;
+    u[5] = k;
+    u[6] = j;
+    u[7] = 0;
   }
 
   /**
@@ -424,8 +573,21 @@ export class GpuWorld extends WorldCore {
     const b = this.#buffers!;
     const params: GPUBufferBinding = { buffer: this.#params, size: PARAMS_SIZE };
     const range: GPUBufferBinding = { buffer: b.ranges, size: RANGE_SIZE };
+    const step: GPUBufferBinding = { buffer: b.selfSteps, size: SELF_STEP_SIZE };
+    const search: KernelName[] = [
+      'selfKeys',
+      'selfSort',
+      'selfSortLocal',
+      'selfCells',
+      'selfCandidates',
+    ];
     const group = (name: KernelName, buffers: GPUBuffer[]) => {
-      const uniforms = name === 'stretch' || name === 'bend' ? [params, range] : [params];
+      const uniforms =
+        name === 'stretch' || name === 'bend'
+          ? [params, range]
+          : search.includes(name)
+            ? [params, step]
+            : [params];
       return this.#device.createBindGroup({
         label: `veil.${name}`,
         layout: this.#kernels[name].layout,
@@ -460,7 +622,37 @@ export class GpuWorld extends WorldCore {
         b.bendCompliance,
         b.bendLambda,
       ]),
-      collide: group('collide', [b.pos, b.prev, b.vertexParams, b.vertexAnchor, this.#colliders]),
+      collide: group('collide', [
+        b.pos,
+        b.prev,
+        b.vertexParams,
+        b.vertexAnchor,
+        this.#colliders,
+        b.selfDelta,
+      ]),
+      selfKeys: group('selfKeys', [b.pos, b.triangles, b.selfCloth, b.grid]),
+      selfSort: group('selfSort', [b.grid]),
+      selfSortLocal: group('selfSortLocal', [b.grid]),
+      selfCells: group('selfCells', [b.grid]),
+      selfCandidates: group('selfCandidates', [
+        b.pos,
+        b.vel,
+        b.triangles,
+        b.grid,
+        b.selfCloth,
+        b.restState,
+        b.vertexParams,
+        b.candidates,
+      ]),
+      selfCollide: group('selfCollide', [
+        b.pos,
+        b.prev,
+        b.triangles,
+        b.candidates,
+        b.vertexParams,
+        b.triangleBoundary,
+        b.selfDelta,
+      ]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [
         b.pos,

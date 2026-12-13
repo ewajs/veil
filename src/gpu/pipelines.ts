@@ -1,11 +1,29 @@
+import {
+  SELF_CANDIDATES,
+  SELF_GROUP_VERTICES,
+  SELF_INTERIOR,
+  SELF_LOOKAHEAD,
+  SELF_MAX_CORRECTION,
+  SELF_MIN_MARGIN,
+  SELF_PER_CELL,
+  SELF_SORT_BLOCK,
+} from '../sim/selfCollision';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
 import aero from './shaders/aero.wgsl?raw';
 import bend from './shaders/bend.wgsl?raw';
+import closest from './shaders/closest.wgsl?raw';
 import collide from './shaders/collide.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import output from './shaders/output.wgsl?raw';
 import predict from './shaders/predict.wgsl?raw';
+import selfCandidates from './shaders/selfCandidates.wgsl?raw';
+import selfCells from './shaders/selfCells.wgsl?raw';
+import selfCollide from './shaders/selfCollide.wgsl?raw';
+import selfGrid from './shaders/selfGrid.wgsl?raw';
+import selfKeys from './shaders/selfKeys.wgsl?raw';
+import selfSort from './shaders/selfSort.wgsl?raw';
+import selfSortLocal from './shaders/selfSortLocal.wgsl?raw';
 import stretch from './shaders/stretch.wgsl?raw';
 import velocities from './shaders/velocities.wgsl?raw';
 
@@ -14,10 +32,10 @@ export const WORKGROUP_SIZE = 64;
 
 /**
  * How a kernel sees one binding. The first binding of every kernel is the `Params` uniform; constraint
- * kernels take a `Range` uniform second. Both take a dynamic offset. `uniform` is a plain uniform
- * buffer (the colliders).
+ * kernels take a `Range` uniform second, and the self-collision search kernels a `SelfStep` uniform.
+ * All three take a dynamic offset. `uniform` is a plain uniform buffer (the colliders).
  */
-export type BindingKind = 'params' | 'range' | 'uniform' | 'storage' | 'read-only-storage';
+export type BindingKind = 'params' | 'range' | 'step' | 'uniform' | 'storage' | 'read-only-storage';
 
 /** A compute kernel: its WGSL source (without the shared header) and its bindings, in order. */
 export interface KernelSpec {
@@ -103,6 +121,7 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
       'uniform',
+      'read-only-storage',
     ],
   },
   velocities: {
@@ -123,6 +142,63 @@ export const KERNELS = {
       'storage',
     ],
   },
+  selfKeys: {
+    label: 'selfKeys',
+    source: `${selfGrid}\n${selfKeys}`,
+    bindings: [
+      'params',
+      'step',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+    ],
+  },
+  selfSort: {
+    label: 'selfSort',
+    source: `${selfGrid}\n${selfSort}`,
+    bindings: ['params', 'step', 'storage'],
+  },
+  selfSortLocal: {
+    label: 'selfSortLocal',
+    source: `${selfGrid}\n${selfSortLocal}`,
+    bindings: ['params', 'step', 'storage'],
+  },
+  selfCells: {
+    label: 'selfCells',
+    source: `${selfGrid}\n${selfCells}`,
+    bindings: ['params', 'step', 'storage'],
+  },
+  selfCandidates: {
+    label: 'selfCandidates',
+    source: `${selfGrid}\n${closest}\n${selfCandidates}`,
+    bindings: [
+      'params',
+      'step',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+    ],
+  },
+  selfCollide: {
+    label: 'selfCollide',
+    source: `${closest}\n${selfCollide}`,
+    bindings: [
+      'params',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+    ],
+  },
 } as const satisfies Record<string, KernelSpec>;
 
 /** Name of a kernel in {@link KERNELS}. */
@@ -136,8 +212,8 @@ function f32(v: number): string {
 
 /**
  * Constants and functions generated from the TypeScript side, so the CPU and GPU share one source of
- * truth for them: the workgroup size, air density, the wind's gust table (src/sim/wind.ts) and the
- * collider limit.
+ * truth for them: the workgroup size, air density, the wind's gust table (src/sim/wind.ts), the
+ * collider limit and the self-collision settings (src/sim/selfCollision.ts).
  */
 function generatedHeader(): string {
   const gust = GUSTS.map(
@@ -150,6 +226,14 @@ function generatedHeader(): string {
     `const SWIRL_FREQUENCY: f32 = ${f32(SWIRL_FREQUENCY)};`,
     `const SWIRL_STRENGTH: f32 = ${f32(SWIRL_STRENGTH)};`,
     `const MAX_COLLIDERS: u32 = ${MAX_COLLIDERS}u;`,
+    `const SELF_CANDIDATES: u32 = ${SELF_CANDIDATES}u;`,
+    `const SELF_PER_CELL: u32 = ${SELF_PER_CELL}u;`,
+    `const SELF_GROUP_VERTICES: u32 = ${SELF_GROUP_VERTICES}u;`,
+    `const SELF_SORT_BLOCK: u32 = ${SELF_SORT_BLOCK}u;`,
+    `const SELF_MIN_MARGIN: f32 = ${f32(SELF_MIN_MARGIN)};`,
+    `const SELF_LOOKAHEAD: f32 = ${f32(SELF_LOOKAHEAD)};`,
+    `const SELF_MAX_CORRECTION: f32 = ${f32(SELF_MAX_CORRECTION)};`,
+    `const SELF_INTERIOR: f32 = ${f32(SELF_INTERIOR)};`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,
   ].join('\n');
 }
@@ -167,7 +251,7 @@ export async function compileKernel(device: GPUDevice, spec: KernelSpec): Promis
       binding,
       visibility: GPUShaderStage.COMPUTE,
       buffer:
-        kind === 'params' || kind === 'range'
+        kind === 'params' || kind === 'range' || kind === 'step'
           ? { type: 'uniform', hasDynamicOffset: true }
           : kind === 'uniform'
             ? { type: 'uniform' }
