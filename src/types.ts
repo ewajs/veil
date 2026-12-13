@@ -48,6 +48,14 @@ export interface Material {
    */
   readonly lift?: number;
   /**
+   * Share of the wind a triangle feels when the air strikes its back, from 0 to 1. A triangle's
+   * front is the side its corners run counter-clockwise from; for a garment, the outside. Air that
+   * hits a closed garment's inside has already been slowed by the panel it came through, so the
+   * inside catches less: about 0.2 for a skirt, a shirt or a slip. 1 (default) treats both sides
+   * alike, right for a flag or a curtain.
+   */
+  readonly innerWind?: number;
+  /**
    * Angle from the UV map's v axis to the warp, radians, turning towards +u. 0 puts the warp along v
    * (straight grain, as a sewing pattern's grainline); `Math.PI / 4` cuts the fabric on the bias.
    */
@@ -234,6 +242,7 @@ export const DEFAULT_MATERIAL: Required<Material> = {
   damping: 0.3,
   drag: 1,
   lift: 0.5,
+  innerWind: 1,
   grainAngle: 0,
   thickness: 0.003,
   friction: 0.4,

@@ -9,6 +9,7 @@ import FrictionExplorer from './explorers/FrictionExplorer.vue';
 import GrainExplorer from './explorers/GrainExplorer.vue';
 import HoldExplorer from './explorers/HoldExplorer.vue';
 import LayersExplorer from './explorers/LayersExplorer.vue';
+import ShelterExplorer from './explorers/ShelterExplorer.vue';
 import TimeSteps from './explorers/TimeSteps.vue';
 import WindExplorer from './explorers/WindExplorer.vue';
 import './learn.css';
@@ -31,6 +32,7 @@ const theme: Theme = {
     app.component('FrictionExplorer', FrictionExplorer);
     app.component('HoldExplorer', HoldExplorer);
     app.component('LayersExplorer', LayersExplorer);
+    app.component('ShelterExplorer', ShelterExplorer);
   },
 };
 export default theme;

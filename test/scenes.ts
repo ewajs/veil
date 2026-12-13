@@ -179,8 +179,9 @@ export function tube(
       const a = j * around + i;
       const b = j * around + ((i + 1) % around);
       const [c, d] = [a + around, b + around];
-      if ((i + j) % 2) triangles.push(a, c, b, b, c, d);
-      else triangles.push(a, c, d, a, d, b);
+      // Counter-clockwise seen from outside: the front of each triangle is the tube's outside.
+      if ((i + j) % 2) triangles.push(a, b, c, b, d, c);
+      else triangles.push(a, d, c, a, b, d);
     }
   }
   return { positions, triangles: Uint32Array.from(triangles) };

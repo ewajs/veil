@@ -7,20 +7,21 @@ throughout. The [API reference](/../api/) has the same in the types' documentati
 
 Given per cloth (`addCloth({ ..., material })`); anything left out takes the default.
 
-| Field             | Unit    | Default    | What it is                                            | Typical                                         |
-| ----------------- | ------- | ---------- | ----------------------------------------------------- | ----------------------------------------------- |
-| `density`         | kg/m²   | 0.1        | mass per square meter                                 | chiffon 0.03, satin 0.1, cotton 0.15, denim 0.4 |
-| `warpCompliance`  | m/N     | 1/2000     | give along the warp: 1 / membrane stiffness           | woven 1/5000 – 1/500; knits much softer         |
-| `weftCompliance`  | m/N     | 1/2000     | give along the weft                                   | as warp, often a little softer                  |
-| `shearCompliance` | m/N     | 1/20       | give on the bias (squares skewing into diamonds)      | 1/200 (firm) – 1 (very drapey)                  |
-| `bendCompliance`  | 1/(N·m) | 1/(5·10⁻⁶) | 1 / bending stiffness                                 | satin 1/10⁻⁶, cotton 1/10⁻⁵, denim 1/10⁻⁴       |
-| `internalDamping` | s       | 0.0005     | constraint damping time (quiets jitter, keeps swings) | 0 – 0.002                                       |
-| `damping`         | 1/s     | 0.3        | velocity damping (stands in for fiber friction)       | 0.1 (lively) – 2 (heavy, quickly still)         |
-| `drag`            |         | 1          | aerodynamic drag coefficient                          | 0.8 – 1.3                                       |
-| `lift`            |         | 0.5        | aerodynamic lift coefficient                          | 0 – 1                                           |
-| `grainAngle`      | rad     | 0          | warp direction from the UV v axis, towards +u         | 0 straight grain, π/4 bias                      |
-| `thickness`       | m       | 0.003      | how far the cloth stays from colliders and layers     | 0.001 – 0.005                                   |
-| `friction`        |         | 0.4        | friction against colliders (combined with theirs)     | satin 0.2, cotton 0.5, wool 0.7                 |
+| Field             | Unit    | Default    | What it is                                               | Typical                                           |
+| ----------------- | ------- | ---------- | -------------------------------------------------------- | ------------------------------------------------- |
+| `density`         | kg/m²   | 0.1        | mass per square meter                                    | chiffon 0.03, satin 0.1, cotton 0.15, denim 0.4   |
+| `warpCompliance`  | m/N     | 1/2000     | give along the warp: 1 / membrane stiffness              | woven 1/5000 – 1/500; knits much softer           |
+| `weftCompliance`  | m/N     | 1/2000     | give along the weft                                      | as warp, often a little softer                    |
+| `shearCompliance` | m/N     | 1/20       | give on the bias (squares skewing into diamonds)         | 1/200 (firm) – 1 (very drapey)                    |
+| `bendCompliance`  | 1/(N·m) | 1/(5·10⁻⁶) | 1 / bending stiffness                                    | satin 1/10⁻⁶, cotton 1/10⁻⁵, denim 1/10⁻⁴         |
+| `internalDamping` | s       | 0.0005     | constraint damping time (quiets jitter, keeps swings)    | 0 – 0.002                                         |
+| `damping`         | 1/s     | 0.3        | velocity damping (stands in for fiber friction)          | 0.1 (lively) – 2 (heavy, quickly still)           |
+| `drag`            |         | 1          | aerodynamic drag coefficient                             | 0.8 – 1.3                                         |
+| `lift`            |         | 0.5        | aerodynamic lift coefficient                             | 0 – 1                                             |
+| `innerWind`       |         | 1          | share of the air force when it strikes a triangle's back | 0 – 1 (about 0.2 for a closed garment facing out) |
+| `grainAngle`      | rad     | 0          | warp direction from the UV v axis, towards +u            | 0 straight grain, π/4 bias                        |
+| `thickness`       | m       | 0.003      | how far the cloth stays from colliders and layers        | 0.001 – 0.005                                     |
+| `friction`        |         | 0.4        | friction against colliders (combined with theirs)        | satin 0.2, cotton 0.5, wool 0.7                   |
 
 Stiffness is entered as compliance (its inverse) because that's what XPBD takes, and because 0
 then means "rigid" cleanly. Stretch compliances are per unit of fabric, not per triangle: Veil divides

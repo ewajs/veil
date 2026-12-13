@@ -3,6 +3,35 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Sheltered insides, `innerWind` (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+- GPU against CPU, a flag with `innerWind` 0.3 in a gusty 4 m/s wind, 6 frames: largest difference
+  2.5 µm (`e2e/agreement.e2e.ts`).
+- The demo's skirt (`innerWind` 0.2) in its 1.2 m/s breeze, 1 s: 0 crossing edges on the CPU and
+  on the GPU; mean heights 0.14 mm apart.
+- How far a skirt's hem blows downwind (CPU, `test/physics.test.ts` and the learning site's model):
+  the demo's skirt at 13.8 cm open, 9.5 sheltered at 0.2, 5.8 at 0; the learning site's small
+  skirts, 1.5 m/s, 11.4 and 7.4 cm.
+- **The cost, in strong wind.** Crossing edges of the demo's skirt over 2 s (CPU, mean and worst):
+
+  | `innerWind` | 1.2 m/s | 2 m/s  | 3 m/s   |
+  | ----------- | ------- | ------ | ------- |
+  | 1           | 0, 0    | 10, 20 | 19, 35  |
+  | 0.5         | 0, 5    | 26, 44 | 89, 163 |
+  | 0.2         | 0, 2    | 49, 70 | 65, 117 |
+
+  With its inside sheltered, nothing holds a free skirt's front out: in strong gusts the front
+  crumples onto the back and its hem folds under, tighter than a triangle (47 of 63 crossing edges
+  at 3 m/s were in the three bottom rows of the upwind side). The 3 m/s self-collision tests run
+  with `innerWind` 1, as they were measured for milestone 4. A garment around a body, or in a
+  breeze, is unaffected.
+
+- The 1 s, 3 m/s skirt test compares mean heights within 2 cm (was 1): reordering the skirt's
+  triangle corners (same triangles) moved one frame of that chaotic second from 0.2 to 1.4 cm apart.
+- Checked by eye: the learning site's shelter explorer (the right skirt blows back less) and the demo's skirt.
+
 ## Milestone 4: self-collision (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

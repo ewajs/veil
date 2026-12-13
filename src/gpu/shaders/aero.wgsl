@@ -30,11 +30,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   n /= doubleArea;
   let h = u / speed;
   var cosine = dot(n, h);
+  let coeffs = clothParams[tri.w];
+  // Air striking the back (flowing along the normal) catches only the inner share.
+  var share = 1.0;
   if (cosine < 0.0) {
     n = -n;
     cosine = -cosine;
+  } else {
+    share = coeffs.z;
   }
-  let k = 0.5 * AIR_DENSITY * (doubleArea / 2.0) * speed * speed * cosine;
-  let coeffs = clothParams[tri.w];
+  let k = 0.5 * AIR_DENSITY * (doubleArea / 2.0) * speed * speed * cosine * share;
   force[t] = vec4<f32>(k * coeffs.x * h + k * coeffs.y * (n - cosine * h), 0.0);
 }

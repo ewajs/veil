@@ -172,7 +172,9 @@ async function main(): Promise<void> {
     const s = SCENES[id]();
     const cloth = world.addCloth({
       ...s.cloth,
-      material: material(fabricUi),
+      // The scene's own material fields (a towel's friction, a skirt's sheltered inside), then the
+      // panel's fabric.
+      material: { ...s.cloth.material, ...material(fabricUi) },
       selfCollision: ui.selfCollision,
     });
     const binding = new ClothBinding(renderer, world, cloth, s.cloth, fabric);

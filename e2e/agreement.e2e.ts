@@ -74,12 +74,43 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.maxError).toBeLessThan(5e-4);
   });
 
+  test('flag whose back is sheltered (innerWind), short run: same positions', async ({ page }) => {
+    await openHarness(page);
+    // Wind from both sides in turn: the gusts' swirl strikes the front, then the back.
+    const r = await page.evaluate(() =>
+      window.harness!.compare('flag', 6, 1 / 60, {
+        wind: { velocity: [0, 0, 4], gustiness: 0.6 },
+        material: { innerWind: 0.3 },
+      }),
+    );
+    console.log('[agreement] flag, innerWind 0.3, 0.1 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.005);
+    expect(r.maxError).toBeLessThan(5e-4);
+  });
+
+  test('sheltered skirt in the demo breeze, one second: stays out of itself', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() =>
+      window.harness!.compare('skirt', 60, 1 / 60, {
+        wind: { velocity: [1.2, 0, 0], gustiness: 0.5 },
+        crossings: true,
+      }),
+    );
+    console.log('[agreement] sheltered skirt, 1.2 m/s, 1 s', JSON.stringify(r));
+    // Measured on the CPU over 2 s: never more than 2 crossing edges.
+    expect(r.gpuCrossings).toBeLessThan(10);
+    expect(Math.abs(r.cpuMeanY - r.gpuMeanY)).toBeLessThan(0.01);
+  });
+
   test('skirt in a breeze, through self-contact: same positions', async ({ page }) => {
     await openHarness(page);
     // A quarter second: the wind has pressed the front against the back, so contacts are acting.
+    // The inside open to the wind (innerWind 1), as in the measurements of milestone 4: sheltered,
+    // the front crumples onto the back in this strong wind and its hem crosses (see verification).
     const r = await page.evaluate(() =>
       window.harness!.compare('skirt', 15, 1 / 60, {
         wind: { velocity: [3, 0, 0], gustiness: 0.6 },
+        material: { innerWind: 1 },
       }),
     );
     console.log('[agreement] skirt 0.25 s', JSON.stringify(r));
@@ -98,6 +129,7 @@ test.describe('GPU agrees with the CPU reference', () => {
             wind: { velocity: [3, 0, 0], gustiness: 0.6 },
             selfCollision: self,
             crossings: true,
+            material: { innerWind: 1 },
           }),
         selfCollision,
       );
@@ -108,6 +140,8 @@ test.describe('GPU agrees with the CPU reference', () => {
     // Chaotic over a second, so compare what matters: how much it passes through itself.
     expect(off.gpuCrossings).toBeGreaterThan(150);
     expect(on.gpuCrossings).toBeLessThan(Math.max(40, 2 * on.cpuCrossings));
-    expect(Math.abs(on.cpuMeanY - on.gpuMeanY)).toBeLessThan(0.01);
+    // One frame of a chaotic, gusty second: the mean heights have differed by 0.2 to 1.4 cm while
+    // the skirt swings by tens of centimeters. A GPU skirt that blew differently would be far off.
+    expect(Math.abs(on.cpuMeanY - on.gpuMeanY)).toBeLessThan(0.02);
   });
 });
