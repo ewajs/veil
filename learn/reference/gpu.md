@@ -36,8 +36,9 @@ is copied across on the GPU, so they carry on moving.
 | `bendIndices`         | `array<vec4<u32>>` | edge     | `p0, p1, p2, p3`, in color order                |
 | `bendRest`            | `array<vec4<f32>>` | edge     | rest angle in `x`                               |
 | `bendCompliance`      | `array<vec4<f32>>` | edge     | compliance / weight; damping                    |
+| `bendLambda`          | `array<f32>`       | edge     | the hinge's multiplier over a substep's passes  |
 | `params`              | uniform `Params`   | substep  | gravity, substep, wind, gustiness, counts, time |
-| `ranges`              | uniform `Range`    | color    | first constraint and count of each color        |
+| `ranges`              | uniform `Range`    | color    | first constraint, count, first-pass flag        |
 | `colliders`           | uniform, 64 × 80 B | collider | kind, friction, radius; pose at both frame ends |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
@@ -51,7 +52,8 @@ start and end fractions of the frame for blending them, and the grabbed vertex w
 
 `params` holds one slot per substep, 256 bytes apart (WebGPU's uniform offset alignment), bound with
 a dynamic offset, so a whole frame's parameters are written with one `writeBuffer`. `ranges` works
-the same way, one slot per color (stretch colors first, then bending colors), so a color's dispatch
+the same way, one slot per color (stretch colors first, then the bending colors twice: once flagged
+as a substep's first pass, which zeroes each hinge's λ, once for later passes), so a color's dispatch
 only changes an offset. Constraint arrays are padded to `vec4` so each thread reads its constraint
 in one load.
 
@@ -65,7 +67,7 @@ for each substep:
   aero         one thread per triangle      relative wind, drag and lift → force
   predict      one thread per vertex        save prev; v += h·(g + w·Σforce/3); x += h·v
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
-  bend         one dispatch per color       dihedral angle (one thread per inner edge)
+  bend         one dispatch per color       dihedral angle (one thread per inner edge), ×bendIterations
   collide      one thread per vertex        leash to the nearest pin; colliders, friction
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals

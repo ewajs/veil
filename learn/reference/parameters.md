@@ -34,14 +34,15 @@ cotton, 5 cm for denim. Stiff bending on fine meshes has a limit; see
 
 ## Cloth
 
-| Field         | What it is                                                                           |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `positions`   | rest positions, meters, `[x, y, z]` per vertex, a welded mesh                        |
-| `triangles`   | three vertex indices per triangle, counter-clockwise from the front                  |
-| `pinned`      | vertices held in place                                                               |
-| `uvs`         | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner |
-| `restBending` | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles         |
-| `attachments` | long-range attachments to the pins: `true` (default, tight), `false`, or a slack     |
+| Field         | What it is                                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `positions`   | rest positions, meters, `[x, y, z]` per vertex, a welded mesh                                                                                    |
+| `triangles`   | three vertex indices per triangle, counter-clockwise from the front                                                                              |
+| `pinned`      | vertices held in place                                                                                                                           |
+| `uvs`         | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner                                                             |
+| `restBending` | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles; or a per-vertex mask (`Uint8Array`) keeping them only where marked |
+| `bendScale`   | per-vertex multiplier on bending stiffness (`Float32Array`; a collar 8, default 1)                                                               |
+| `attachments` | long-range attachments to the pins: `true` (default, tight), `false`, or a slack                                                                 |
 
 A slack of 0.2 lets each vertex get 20 % farther from its nearest pin than the fabric between them
 measures at rest: use it for fabrics that should stretch under their weight, such as a bias cut. See
@@ -49,14 +50,16 @@ measures at rest: use it for fabrics that should stretch under their weight, suc
 
 ## World
 
-| Option       | Unit | Default         | What it is                                                     |
-| ------------ | ---- | --------------- | -------------------------------------------------------------- |
-| `substepDt`  | s    | 1/600           | longest substep; a frame runs as many equal substeps as needed |
-| `maxFrameDt` | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
-| `gravity`    | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
+| Option           | Unit | Default         | What it is                                                     |
+| ---------------- | ---- | --------------- | -------------------------------------------------------------- |
+| `substepDt`      | s    | 1/600           | longest substep; a frame runs as many equal substeps as needed |
+| `maxFrameDt`     | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
+| `gravity`        | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
+| `bendIterations` |      | 1               | bending passes per substep, for stiff parts on fine meshes     |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
-meshes) at a proportional cost.
+meshes) at a proportional cost. Extra bending passes help bending alone, at the cost of the bending
+passes (see [Bending](../guide/bending#the-limit-of-one-pass-per-substep)).
 
 ## Wind
 

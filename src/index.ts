@@ -14,6 +14,7 @@ export { planSubsteps } from './sim/schedule';
 export type { SubstepPlan } from './sim/schedule';
 export {
   AIR_DENSITY,
+  DEFAULT_BEND_ITERATIONS,
   DEFAULT_COLLIDER_FRICTION,
   DEFAULT_GRAVITY,
   DEFAULT_MATERIAL,

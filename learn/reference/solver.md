@@ -21,7 +21,7 @@ tests check that the two agree.
 | 1   | `aero`              | one per triangle   | air force on the triangle (see [Wind](../guide/wind)) |
 | 2   | `predict`           | one per vertex     | save `prev`; gather air forces; integrate; move       |
 | 3   | `stretch` per color | one per triangle   | warp, weft and shear constraints, in that order       |
-| 4   | `bend` per color    | one per inner edge | dihedral angle constraint                             |
+| 4   | `bend` per color    | one per inner edge | dihedral angle constraint (`bendIterations` times)    |
 | 5   | `collide`           | one per vertex     | long-range attachment, then colliders with friction   |
 | 6   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
 
@@ -88,7 +88,10 @@ $\mathbf{x}_0\to\mathbf{x}_1$) and $\mathbf{x}_3$ (triangle B):
 $\theta = \operatorname{atan2}((\mathbf{n}_A\times\mathbf{n}_B)\cdot\hat{\mathbf{e}},
 \mathbf{n}_A\cdot\mathbf{n}_B)$ and $C = \theta - \theta_0$, with Bridson et al.'s (2003) gradients
 (`dihedralAngle` in `src/sim/bend.ts`; checked against finite differences in `bend.test.ts`).
-Compliance $1/(B\,w)$ with $w = |\mathbf{e}|^2/(A_A + A_B)$.
+Compliance $1/(B\,w\,\bar s)$ with $w = |\mathbf{e}|^2/(A_A + A_B)$ and $\bar s$ the mean
+`bendScale` of the edge's ends. With `bendIterations` $k > 1$ the colors run $k$ times per substep and
+each hinge accumulates its multiplier $\lambda$ (zeroed on the first pass) as in XPBD's iterated form:
+the numerator gains $-\tilde\alpha\lambda$.
 
 ### Collide
 

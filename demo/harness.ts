@@ -54,6 +54,8 @@ export interface CompareOptions {
   readonly wind?: WindSpec;
   /** Grab `vertex` on the first frame and drag it in a straight line by `by` meters over the run. */
   readonly drag?: { readonly vertex: number; readonly by: Vec3 };
+  /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
+  readonly bendScale?: number;
 }
 
 /** What `window.harness` offers the e2e tests. */
@@ -121,9 +123,15 @@ function meanY(p: Float32Array): number {
 }
 
 window.harness = {
-  async compare(id, frames, frameDt, { world = {}, wind, drag } = {}) {
+  async compare(id, frames, frameDt, { world = {}, wind, drag, bendScale } = {}) {
     const scene = SCENES[id]();
-    const spec = scene.cloth;
+    const spec =
+      bendScale === undefined
+        ? scene.cloth
+        : {
+            ...scene.cloth,
+            bendScale: new Float32Array(scene.cloth.positions.length / 3).fill(bendScale),
+          };
     const dev = await device();
     const gpu = await createWorld({ ...world, device: dev });
     const cpu = createCpuWorld(world);

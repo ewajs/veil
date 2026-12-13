@@ -1,6 +1,7 @@
 // Bending: one hinge per thread, one color per dispatch. XPBD constraint C = θ − θ₀ on the dihedral
-// angle, with Bridson et al. 2003's gradients. CPU twins: `solveBend` in src/cpu/kernels.ts and
-// `dihedralAngle` in src/sim/bend.ts.
+// angle, with Bridson et al. 2003's gradients. With several passes per substep (`bendIterations`),
+// each hinge's multiplier λ accumulates in `lambda`, from 0 on the first pass. CPU twins:
+// `solveBend` in src/cpu/kernels.ts and `dihedralAngle` in src/sim/bend.ts.
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> range: Range;
@@ -9,6 +10,7 @@
 @group(0) @binding(4) var<storage, read> indices: array<vec4<u32>>;
 @group(0) @binding(5) var<storage, read> rest: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> compliance: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read_write> lambda: array<f32>;
 
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -16,6 +18,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let n = range.start + id.x;
+  var l = lambda[n];
+  if (range.first != 0u) {
+    l = 0.0;
+    lambda[n] = 0.0;
+  }
   let v = indices[n];
   let q0 = pos[v.x];
   let q1 = pos[v.y];
@@ -54,7 +61,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (!(denom > 1e-20)) {
     return;
   }
-  let dl = (-C - gamma * drift) / denom;
+  let dl = (-C - alpha * l - gamma * drift) / denom;
+  lambda[n] = l + dl;
   pos[v.x] = vec4<f32>(x0 + q0.w * dl * g0, q0.w);
   pos[v.y] = vec4<f32>(x1 + q1.w * dl * g1, q1.w);
   pos[v.z] = vec4<f32>(x2 + q2.w * dl * g2, q2.w);

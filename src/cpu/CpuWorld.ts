@@ -23,6 +23,7 @@ import {
  */
 export class CpuWorld extends WorldCore {
   #force = new Float32Array(0);
+  #bendLambda = new Float32Array(0);
   #state: CpuState = {
     pos: new Float32Array(0),
     prev: new Float32Array(0),
@@ -81,6 +82,7 @@ export class CpuWorld extends WorldCore {
     }
     this.#state = state;
     this.#force = new Float32Array(4 * next.triangleCount);
+    this.#bendLambda = new Float32Array(next.bend.count);
   }
 
   /** @inheritDoc */
@@ -120,8 +122,11 @@ export class CpuWorld extends WorldCore {
           params,
         );
       }
-      for (let c = 0; c + 1 < bend.colorStart.length; c++) {
-        solveBend(this.#state, bend, bend.colorStart[c], bend.colorStart[c + 1], params);
+      for (let i = 0; i < this.options.bendIterations; i++) {
+        for (let c = 0; c + 1 < bend.colorStart.length; c++) {
+          const [start, end] = [bend.colorStart[c], bend.colorStart[c + 1]];
+          solveBend(this.#state, bend, start, end, params, this.#bendLambda, i === 0);
+        }
       }
       constrainVertices(this.#state, this.layout, params);
       updateVelocities(this.#state, vertexParams, params);

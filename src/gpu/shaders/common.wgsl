@@ -27,8 +27,9 @@ const NONE: u32 = 0xffffffffu;
 struct Range {
   start: u32,
   count: u32,
+  // Non-zero on a substep's first bending pass: start each hinge's multiplier from 0.
+  first: u32,
   _pad0: u32,
-  _pad1: u32,
 }
 
 const TAU: f32 = 6.283185307179586;

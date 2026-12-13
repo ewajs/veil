@@ -3,6 +3,16 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Bending per region and extra bending passes (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+- GPU against CPU, flag in gusty wind with 3 bending passes and 20× bending, 0.1 s: within 2.4 µm.
+- CPU (`test/regions.test.ts`), 12 cm strip: 3× `bendScale` droops 7.0 cm against 9.1 cm; a mask on
+  half an arch keeps 101 % of that half's bend while the other half keeps 1.6 %; 4 bending passes
+  take 1e-3 N·m on 1 cm triangles from 8.5 to 6.0 cm droop.
+- Reach, 12 cm strip, 140 g/m²: 1 and 2 cm triangles agree within millimeters up to 1e-4 N·m.
+
 ## Milestone 3: collisions and interaction (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

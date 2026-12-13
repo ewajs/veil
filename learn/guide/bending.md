@@ -44,15 +44,44 @@ every constraint once, so on a fine mesh, with many hinges in a row, that moment
 substeps to get through, and meanwhile gravity keeps pulling. Below a certain size, the mesh simply
 can't be as stiff as asked.
 
-Measured on the explorer's 12 cm strip at Veil's default 600 substeps per second: with triangles
-2 cm and 1 cm long, the droop agrees up to about $3\times10^{-5}$ N·m. Stiffer than that, the 1 cm
-mesh droops more, and a 5 mm mesh hangs whatever the stiffness. More substeps help (ten times as
-many brings a stiff strip much closer), but cost as much more.
+Measured on the explorer's 12 cm strip at Veil's default 600 substeps per second, with a cotton's
+140 g/m²: with triangles 2 cm and 1 cm long, the droop agrees within a few millimeters up to about
+$10^{-4}$ N·m. At $3\times10^{-4}$ the 1 cm mesh comes out 2 cm softer, and a 4 mm mesh hangs
+whatever the stiffness.
 
-For the fabrics Veil is aimed at first (satin, silk, chiffon, jersey: $10^{-7}$ to $10^{-5}$ N·m) at
-garment resolutions (1–2 cm triangles), this limit is out of the way. It matters for stiff fabrics
-on fine meshes. If those are needed, the fixes are known: more substeps or extra passes for bending
-only, or bending constraints that span several triangles.
+Why it gets worse so fast: with nearly rigid hinges, each pass removes only about $1/N^2$ of the
+error along a row of $N$ hinges, while gravity adds the same amount every substep. So the error
+left over grows with the square of the number of hinges, and stops depending on the stiffness at
+all, which is why asking for stiffer changes nothing past a point.
+
+**Extra bending passes** (`bendIterations` in the world's options) are the fix Veil offers: each
+substep runs the bending constraints that many times instead of once, at the cost of the bending
+passes only. On the 1 cm mesh at $10^{-3}$ N·m, four passes bring the droop from 8.5 cm to 6.0 cm,
+most of the way to the 2.7 cm the coarser mesh converges to. Because the error grows with $N^2$,
+halving the triangle size needs about four times the passes, so this is for stiff parts and fine
+meshes, not a free lunch.
+
+For garment fabrics (satin, silk, chiffon, jersey, cotton shirting: $10^{-7}$ to about
+$5\times10^{-5}$ N·m) at garment resolutions (1–3 cm triangles), one pass is enough. Their bending
+length is a few centimeters, as long as a triangle or two, so few hinges have to carry each moment.
+A hanging garment is held mostly by its own weight pulling it straight, so even ten times stiffer
+bending changes its shape only at the folds.
+
+## Stiffer parts: collars, cuffs and hoods
+
+A shirt is not one fabric. Its collar and cuffs are interfaced, a hood's shell holds its shape, and
+these parts are also sewn into a curve rather than lying flat. Two options of `addCloth` describe
+that:
+
+- **`bendScale`**, a multiplier per vertex on the material's bending stiffness: 8 on the collar's
+  vertices makes it 8 times stiffer to bend there, 1 leaves the rest as it was. Each hinge takes
+  the mean of the two ends of its edge, so the stiffness changes over one row of triangles at the
+  border.
+- **`restBending` as a mask**, one byte per vertex: the marked parts keep the rest mesh's shape,
+  the sewn curve, while the rest bends back towards flat. A hinge keeps its rest angle when both
+  ends of its edge are marked.
+
+Together, a collar keeps its roll and stands up, and the body of the shirt still drapes as cut flat.
 
 ## The precise version
 
@@ -80,12 +109,27 @@ their stiffness; Veil drops it so $B$ is the plate's own value.) On a regular gr
 exact for folds along the grid lines and about 1.5 times too stiff along the diagonals; on
 irregular meshes it evens out.
 
+With `bendScale` $s$ at the edge's two ends, the hinge's compliance is $1/(B\,w\,\bar s)$ with
+$\bar s$ their mean. With $k$ bending passes per substep, each hinge keeps its multiplier
+$\lambda$ across the passes (reset to 0 on the first), and each pass applies
+
+$$
+\Delta\lambda = \frac{-C - \tilde\alpha\,\lambda - \gamma\,\nabla C\cdot(\mathbf{x} -
+\mathbf{x}_\text{prev})}{(1 + \gamma)\sum_i w_i|\nabla_i C|^2 + \tilde\alpha},
+\qquad \lambda \mathrel{+}= \Delta\lambda
+$$
+
+which is XPBD's update for several iterations (Macklin et al. 2016); with one pass $\lambda$ is 0
+and it is the update of chapter 3.
+
 ::: details Where this lives in the code
 
 - `buildBendingStencils` (`src/model/bending.ts`) finds every inner edge, its two triangles, the
   rest angle and the weight. `bending.test.ts` rolls meshes into cylinders to check the weight.
 - `dihedralAngle` (`src/sim/bend.ts`) computes the angle and its gradients; `solveBend`
   (`src/cpu/kernels.ts`) and `bend.wgsl` apply the constraint.
-- `Material.bendCompliance` and `ClothSpec.restBending` in `src/types.ts`.
+- `Material.bendCompliance`, `ClothSpec.restBending`, `ClothSpec.bendScale` and
+  `WorldOptions.bendIterations` in `src/types.ts`; each hinge's λ lives in `bendLambda` on the GPU.
+- `test/regions.test.ts`: the multiplier, the mask and the extra passes.
 
 :::

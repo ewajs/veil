@@ -190,10 +190,14 @@ export function updateVelocities(
  *
  *   Δλ = (−C − γ ∇C·(x − x_prev)) / ((1 + γ) Σ wᵢ|∇Cᵢ|² + α̃),   xᵢ += wᵢ ∇Cᵢ Δλ
  *
- * with α̃ = compliance / h² and γ = internalDamping / h.
+ * with α̃ = compliance / h² and γ = internalDamping / h. With `lambda`, the constraint's multiplier
+ * λ accumulated over this substep's earlier passes enters too (`−α̃λ` in the numerator, as XPBD has
+ * it for several iterations) and is updated; without, λ is 0, as for a single pass.
  *
  * @param verts World vertex index of each of the `n` vertices.
  * @param grad Gradient of C, three floats per vertex.
+ * @param lambda Multipliers of the constraint set, or null for a single pass.
+ * @param li This constraint's index in `lambda`.
  */
 function project(
   state: CpuState,
@@ -204,6 +208,8 @@ function project(
   compliance: number,
   internalDamping: number,
   h: number,
+  lambda: Float32Array | null = null,
+  li = 0,
 ): void {
   const { pos, prev } = state;
   const alpha = compliance / (h * h);
@@ -222,7 +228,9 @@ function project(
   }
   const denom = (1 + gamma) * weighted + alpha;
   if (!(denom > 1e-20)) return;
-  const dl = (-C - gamma * drift) / denom;
+  const l = lambda ? lambda[li] : 0;
+  const dl = (-C - alpha * l - gamma * drift) / denom;
+  if (lambda) lambda[li] = l + dl;
   for (let k = 0; k < n; k++) {
     const o = 4 * verts[k];
     const s = pos[o + 3] * dl;
@@ -283,6 +291,8 @@ const bendVerts = new Uint32Array(4);
 /**
  * Bending (`bend.wgsl`), constraints `start .. end` (one color): for each hinge, `C = θ − θ₀`, the
  * dihedral angle against its rest angle (gradient: Bridson et al. 2003; see `src/sim/bend.ts`).
+ * `lambda` holds each hinge's multiplier across the substep's passes; the first pass (`first`)
+ * starts it from 0.
  */
 export function solveBend(
   state: CpuState,
@@ -290,6 +300,8 @@ export function solveBend(
   start: number,
   end: number,
   p: SubstepParams,
+  lambda: Float32Array,
+  first: boolean,
 ): void {
   for (let n = start; n < end; n++) {
     for (let k = 0; k < 4; k++) bendVerts[k] = c.indices[4 * n + k];
@@ -302,9 +314,21 @@ export function solveBend(
       bendVerts[3],
       bendGrad,
     );
+    if (first) lambda[n] = 0;
     if (Number.isNaN(theta)) continue;
     const C = theta - c.rest[4 * n];
-    project(state, bendVerts, 4, bendGrad, C, c.compliance[4 * n], c.compliance[4 * n + 1], p.dt);
+    project(
+      state,
+      bendVerts,
+      4,
+      bendGrad,
+      C,
+      c.compliance[4 * n],
+      c.compliance[4 * n + 1],
+      p.dt,
+      lambda,
+      n,
+    );
   }
 }
 
