@@ -1,0 +1,60 @@
+:root {
+  --vp-c-brand-1: #c8536b;
+  --vp-c-brand-2: #b4475e;
+  --vp-c-brand-3: #9d3c51;
+  --vp-c-brand-soft: rgb(200 83 107 / 14%);
+}
+.dark {
+  --vp-c-brand-1: #e07a90;
+  --vp-c-brand-2: #d26880;
+  --vp-c-brand-3: #c8536b;
+}
+
+/* Interactive explorers: a framed panel with controls above a plot or canvas. */
+.explorer {
+  margin: 24px 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background: var(--vp-c-bg-soft);
+}
+.explorer h4 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.explorer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  align-items: center;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.explorer-controls label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.explorer-controls output {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+}
+.explorer-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.explorer canvas,
+.explorer svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.explorer-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}

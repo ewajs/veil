@@ -1,0 +1,6 @@
+dist/
+package-lock.json
+learn/.vitepress/cache/
+test-results/
+playwright-report/
+test-report/
