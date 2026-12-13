@@ -29,6 +29,10 @@ export interface ParamsValues {
   readonly grabTarget: Vec3;
   /** Colliders in the colliders uniform. */
   readonly colliderCount: number;
+  /** Vertices in the soft grab's patch, 0 for none. */
+  readonly grabPatchCount: number;
+  /** Whether this substep takes the patch's offsets (its first after `grab`). */
+  readonly grabCapture: boolean;
 }
 
 /** `grabVertex` when nothing is grabbed. */
@@ -59,6 +63,6 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   u[15] = v.grabVertex;
   f[16] = v.fraction;
   u[17] = v.colliderCount;
-  f[18] = 0;
-  f[19] = 0;
+  u[18] = v.grabPatchCount;
+  u[19] = v.grabCapture ? 1 : 0;
 }

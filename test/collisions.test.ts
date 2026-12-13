@@ -249,6 +249,62 @@ describe('grabbing', () => {
     expect(p[3 * pin + 1]).toBeCloseTo(1.6, 6);
   });
 
+  it('with a radius, holds a patch: the fabric beside the hand follows it, no sharp tent', () => {
+    // A 50 cm square of 2 cm cells hanging from its top corners; its middle pulled 15 cm towards +z.
+    const cells = 24;
+    const c = (cells / 2) * (cells + 1) + cells / 2;
+    const pull = (radius: number, attachments: boolean) => {
+      const { world, cloth } = single({ ...hangingSquare(cells, {}, 'corners', 0.5), attachments });
+      run(world, 0.5);
+      const p0 = world.positions(cloth);
+      const start = [p0[3 * c], p0[3 * c + 1], p0[3 * c + 2]] as const;
+      world.grab(cloth, c, start, { radius });
+      for (let f = 1; f <= 30; f++) {
+        world.moveGrab([start[0], start[1], start[2] + (0.15 * f) / 30]);
+        world.step(1 / 60);
+      }
+      run(world, 0.5);
+      const p = world.positions(cloth);
+      expect(p[3 * c + 2] - start[2]).toBeCloseTo(0.15, 5);
+      // How far the vertices one and two cells away (left, right, up, down) came, on average.
+      const ring = (n: number) =>
+        [c - n, c + n, c - n * (cells + 1), c + n * (cells + 1)].reduce(
+          (sum, v) => sum + p[3 * v + 2] - start[2],
+          0,
+        ) / 4;
+      return [ring(1), ring(2)];
+    };
+    // The bare solver: the patch follows the hand. Measured 13.8 and 12.7 cm hard, 15.0 and 14.9 soft.
+    const [hard1, hard2] = pull(0, false);
+    const [soft1, soft2] = pull(0.05, false);
+    console.log(
+      `[grab] ${[hard1, hard2, soft1, soft2].map((z) => (z * 100).toFixed(1)).join(', ')} cm`,
+    );
+    expect(soft1).toBeGreaterThan(0.148);
+    expect(soft2).toBeGreaterThan(0.145);
+    expect(hard2).toBeLessThan(soft2 - 0.01);
+    // With the leash, which held vertices obey only as far as they are free, the fabric beside the
+    // hand lags less. Measured 13.2 and 12.3 cm hard, 14.5 and 13.8 soft.
+    const [leashHard] = pull(0, true);
+    const [leashSoft] = pull(0.05, true);
+    expect(0.15 - leashSoft).toBeLessThan((0.15 - leashHard) / 2);
+  });
+
+  it('with a radius, still lets go with its velocity and checks the radius', () => {
+    const { world, cloth } = single(hangingSquare(12));
+    world.grab(cloth, 0, [-0.5, 1, 0], { radius: 0.2 });
+    run(world, 0.2);
+    // Up as well as towards +z, so the fabric stays within reach of its pins.
+    for (let f = 1; f <= 15; f++) {
+      world.moveGrab([-0.5, 1 + f / 60, f / 60]);
+      world.step(1 / 60);
+    }
+    world.release();
+    world.step(1 / 60);
+    expect(world.velocities(cloth)[2]).toBeGreaterThan(0.5);
+    expect(() => world.grab(cloth, 0, [0, 0, 0], { radius: -1 })).toThrow();
+  });
+
   it('is let go by reset, and checks its input', () => {
     const spec = hangingSquare(12);
     const { world, cloth } = single(spec);

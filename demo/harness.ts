@@ -62,8 +62,11 @@ export interface CompareOptions {
   readonly world?: WorldOptions;
   /** Wind for both worlds. */
   readonly wind?: WindSpec;
-  /** Grab `vertex` on the first frame and drag it in a straight line by `by` meters over the run. */
-  readonly drag?: { readonly vertex: number; readonly by: Vec3 };
+  /**
+   * Grab `vertex` on the first frame and drag it in a straight line by `by` meters over the run,
+   * holding a patch of `radius` around it (see `GrabOptions`).
+   */
+  readonly drag?: { readonly vertex: number; readonly by: Vec3; readonly radius?: number };
   /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
   readonly bendScale?: number;
   /** Self-collision for the scene's cloth (see `ClothSpec.selfCollision`). Default on. */
@@ -180,7 +183,7 @@ window.harness = {
       ) as unknown as Vec3;
     };
     const run = (w: typeof cpu | typeof gpu, cloth: typeof c): void => {
-      if (drag) w.grab(cloth, drag.vertex, dragTarget(0));
+      if (drag) w.grab(cloth, drag.vertex, dragTarget(0), { radius: drag.radius });
       for (let f = 0; f < frames; f++) {
         if (drag) w.moveGrab(dragTarget(f + 1));
         w.step(frameDt);

@@ -8,6 +8,7 @@ import {
   SELF_PER_CELL,
   SELF_SORT_BLOCK,
 } from '../sim/selfCollision';
+import { GRAB_PATCH_TIME } from '../model/grabPatch';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
 import aero from './shaders/aero.wgsl?raw';
@@ -15,6 +16,7 @@ import bend from './shaders/bend.wgsl?raw';
 import closest from './shaders/closest.wgsl?raw';
 import collide from './shaders/collide.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
+import grabPatch from './shaders/grabPatch.wgsl?raw';
 import output from './shaders/output.wgsl?raw';
 import predict from './shaders/predict.wgsl?raw';
 import selfCandidates from './shaders/selfCandidates.wgsl?raw';
@@ -122,7 +124,13 @@ export const KERNELS = {
       'read-only-storage',
       'uniform',
       'read-only-storage',
+      'read-only-storage',
     ],
+  },
+  grabPatch: {
+    label: 'grabPatch',
+    source: grabPatch,
+    bindings: ['params', 'storage', 'read-only-storage', 'read-only-storage', 'storage'],
   },
   velocities: {
     label: 'velocities',
@@ -226,6 +234,7 @@ function generatedHeader(): string {
     `const SWIRL_FREQUENCY: f32 = ${f32(SWIRL_FREQUENCY)};`,
     `const SWIRL_STRENGTH: f32 = ${f32(SWIRL_STRENGTH)};`,
     `const MAX_COLLIDERS: u32 = ${MAX_COLLIDERS}u;`,
+    `const GRAB_PATCH_TIME: f32 = ${f32(GRAB_PATCH_TIME)};`,
     `const SELF_CANDIDATES: u32 = ${SELF_CANDIDATES}u;`,
     `const SELF_PER_CELL: u32 = ${SELF_PER_CELL}u;`,
     `const SELF_GROUP_VERTICES: u32 = ${SELF_GROUP_VERTICES}u;`,

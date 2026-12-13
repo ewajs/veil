@@ -1,3 +1,4 @@
+import { GRAB_PATCH_MAX, type GrabPatch } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
 import type { SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
@@ -132,6 +133,10 @@ interface Buffers {
   readonly selfDelta: GPUBuffer;
   /** `SelfStep` uniforms: the sort passes, then one per candidate search of a frame. */
   readonly selfSteps: GPUBuffer;
+  /** A soft grab's patch: per vertex, its world index (bitcast) and how firmly it is held. */
+  readonly grabPatch: GPUBuffer;
+  /** The patch's offsets from the grabbed vertex, taken on the grab's first substep. */
+  readonly grabOffsets: GPUBuffer;
 }
 
 interface Readback {
@@ -161,6 +166,8 @@ export class GpuWorld extends WorldCore {
   #readbacks = new Map<number, Readback>();
   #stats: FrameStats = { substeps: 0, dispatches: 0, encodeMs: 0 };
   #disposed = false;
+  /** The grab patch last written to `grabPatch`, so it is uploaded once per grab. */
+  #uploadedPatch: GrabPatch | null = null;
 
   private constructor(options: GpuWorldOptions, kernels: Record<KernelName, Kernel>) {
     super(options);
@@ -277,6 +284,7 @@ export class GpuWorld extends WorldCore {
     const old = this.#buffers;
     this.#prepareSelfSteps(next);
     this.#buffers = next.vertexCount > 0 ? this.#createBuffers(next) : null;
+    this.#uploadedPatch = null;
     this.#bindGroups = {};
     if (old && this.#buffers && moves.length > 0) {
       const encoder = this.#device.createCommandEncoder({ label: 'veil.relayout' });
@@ -328,11 +336,24 @@ export class GpuWorld extends WorldCore {
         grabVertex: grab?.vertex ?? NO_GRAB,
         grabTarget: grab?.target ?? [0, 0, 0],
         colliderCount: this.colliderCount,
+        grabPatchCount: grab?.patch?.vertices.length ?? 0,
+        grabCapture: grab?.capture ?? false,
       });
     }
     if (this.colliderCount > 0) {
       this.#device.queue.writeBuffer(this.#colliders, 0, this.colliderData());
     }
+    const patch = this.substepGrab(0, plan)?.patch ?? null;
+    if (patch && patch !== this.#uploadedPatch) {
+      const data = new Float32Array(4 * patch.vertices.length);
+      const bits = new Uint32Array(data.buffer);
+      patch.vertices.forEach((v, k) => {
+        bits[4 * k] = v;
+        data[4 * k + 1] = patch.falloff[k];
+      });
+      this.#device.queue.writeBuffer(this.#requireBuffers().grabPatch, 0, data);
+    }
+    this.#uploadedPatch = patch;
     this.#device.queue.writeBuffer(
       this.#params,
       0,
@@ -406,6 +427,7 @@ export class GpuWorld extends WorldCore {
         run('stretch', [offset, (stretchColors + 2 * bendColors) * stride], stretch.count);
         run('bend', [offset, (stretchColors + 2 * bendColors + 1) * stride], bend.count);
         if (self.enabled) run('selfCollide', [offset], vertexCount);
+        if (patch) run('grabPatch', [offset], patch.vertices.length);
         run('collide', [offset], vertexCount);
         run('velocities', [offset], vertexCount);
         continue;
@@ -423,6 +445,7 @@ export class GpuWorld extends WorldCore {
         }
       }
       if (self.enabled) run('selfCollide', [offset], vertexCount);
+      if (patch) run('grabPatch', [offset], patch.vertices.length);
       run('collide', [offset], vertexCount);
       run('velocities', [offset], vertexCount);
     }
@@ -513,6 +536,8 @@ export class GpuWorld extends WorldCore {
         new Uint8Array(this.#selfStepsData),
         GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       ),
+      grabPatch: make('grabPatch', 16 * GRAB_PATCH_MAX, storage),
+      grabOffsets: make('grabOffsets', 16 * GRAB_PATCH_MAX, GPUBufferUsage.STORAGE),
     };
   }
 
@@ -629,6 +654,7 @@ export class GpuWorld extends WorldCore {
         b.vertexAnchor,
         this.#colliders,
         b.selfDelta,
+        b.restState,
       ]),
       selfKeys: group('selfKeys', [b.pos, b.triangles, b.selfCloth, b.grid]),
       selfSort: group('selfSort', [b.grid]),
@@ -653,6 +679,7 @@ export class GpuWorld extends WorldCore {
         b.triangleBoundary,
         b.selfDelta,
       ]),
+      grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [
         b.pos,

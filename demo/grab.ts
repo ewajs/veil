@@ -4,6 +4,11 @@ import type { ClothHandle, GpuWorld } from '../src';
 
 /** How close to the pointer's ray a vertex must be to be picked, meters. */
 const PICK_RADIUS = 0.05;
+/**
+ * Radius of the patch a grab holds, meters along the fabric: two triangles of the demo's meshes, a
+ * pinch rather than a single point (see `GrabOptions`).
+ */
+const GRAB_RADIUS = 0.05;
 
 /**
  * Lets the user grab the cloth with the mouse (or a finger) and drag it. Picks the vertex nearest
@@ -98,7 +103,7 @@ export class PointerGrab {
       this.#camera.getWorldDirection(new THREE.Vector3()),
       p,
     );
-    this.#world.grab(cloth, best, [p.x, p.y, p.z]);
+    this.#world.grab(cloth, best, [p.x, p.y, p.z], { radius: GRAB_RADIUS });
     this.#dragging = true;
     this.#controls.enabled = false;
     this.#canvas.setPointerCapture(e.pointerId);

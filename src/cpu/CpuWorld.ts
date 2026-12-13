@@ -1,3 +1,4 @@
+import { GRAB_PATCH_MAX } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
 import type { SubstepPlan } from '../sim/schedule';
 import {
@@ -13,6 +14,7 @@ import {
   aeroForces,
   constrainVertices,
   predict,
+  pullGrabPatch,
   solveBend,
   solveStretch,
   updateVelocities,
@@ -33,6 +35,8 @@ export class CpuWorld extends WorldCore {
   #bendLambda = new Float32Array(0);
   #self: SelfCandidates | null = null;
   #selfDelta = new Float32Array(0);
+  /** A soft grab's patch offsets, `[x, y, z, 0]` per patch vertex (see `pullGrabPatch`). */
+  #grabOffsets = new Float32Array(4 * GRAB_PATCH_MAX);
   #state: CpuState = {
     pos: new Float32Array(0),
     prev: new Float32Array(0),
@@ -148,6 +152,8 @@ export class CpuWorld extends WorldCore {
         const { pos, prev } = this.#state;
         selfCollisionDeltas(pos, prev, this.layout, self.candidates, this.#selfDelta);
       }
+      // After the solve, before the leash and the colliders, which win over the hand.
+      if (params.grab) pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets);
       constrainVertices(this.#state, this.layout, params, self ? this.#selfDelta : null);
       updateVelocities(this.#state, vertexParams, params);
     }

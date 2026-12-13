@@ -3,6 +3,33 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Soft grab, a patch around the hand (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+- How far the fabric one cell from the hand lags behind it (CPU, `test/collisions.test.ts`; a 50 cm
+  square of 2 cm cells hanging from its corners, its middle pulled 15 cm):
+
+  | Held by              | Without the leash | With the leash |
+  | -------------------- | ----------------: | -------------: |
+  | one vertex           |            1.2 cm |         1.8 cm |
+  | a patch, radius 5 cm |            0.0 cm |         0.5 cm |
+
+  The learning site's pinch explorer: 1.9 cm and 0.5 cm.
+
+- Let go mid-swing, a corner held by a 20 cm patch flies on at 0.94 m/s with the leash off. With the
+  leash on, a hand that drags fabric further than it reaches from its pins leaves the leash to pull
+  it back on release (the corner at −1.1 m/s, against +0.5 for one vertex held), so the leash
+  takes over from the hand only as far as each held vertex is free.
+- GPU against CPU, the towel on the rail dragged by a 8 cm patch, 20 frames: largest difference
+  1.9 mm, mean 0.10 mm (the hard drag: 1.3 mm, 0.03 mm).
+- **Chaos in the 3 m/s skirt.** Writing the leash as `x − r(1 − L/d)` instead of `a + r·L/d`,
+  equal in exact arithmetic, moved the GPU's crossing edges at 1 s from 0 to about 50 at every
+  frame sampled, while the CPU stayed at 16 to 23. Veil keeps the old form, exact for free
+  vertices. Crossing counts in that scene are only good to a factor of a few.
+- Checked by eye: the pinch explorer, and the demo's drag (a rounded fold under the hand, 5 cm
+  patch).
+
 ## Sheltered insides, `innerWind` (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

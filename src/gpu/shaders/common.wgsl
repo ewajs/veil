@@ -16,8 +16,9 @@ struct Params {
   grabVertex: u32,
   fraction: f32,
   colliderCount: u32,
-  _pad0: f32,
-  _pad1: f32,
+  // Vertices in the soft grab's patch (0 for none), and whether this substep takes their offsets.
+  grabPatchCount: u32,
+  grabCapture: u32,
 }
 
 // Marks "nothing grabbed" in `Params.grabVertex`, and "no anchor" in the vertex anchor list.

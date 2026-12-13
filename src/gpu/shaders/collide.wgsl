@@ -20,6 +20,7 @@ struct Collider {
 @group(0) @binding(4) var<storage, read> vertexAnchor: array<u32>;
 @group(0) @binding(5) var<uniform> colliders: array<Collider, MAX_COLLIDERS>;
 @group(0) @binding(6) var<storage, read> selfDelta: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read> restState: array<vec4<f32>>;
 
 // Where a collider's surface is relative to a point: outward normal, signed distance, and how far the
 // surface point under it moved between two fractions of the frame.
@@ -76,7 +77,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let r = x - a;
     let d = length(r);
     if (d > vp.w) {
-      x = a + r * (vp.w / d);
+      // A vertex a soft grab holds (made heavier, see `grab`) gives way in proportion.
+      let share = min(1.0, p.w / restState[i].w);
+      x = mix(x, a + r * (vp.w / d), share);
     }
   }
 

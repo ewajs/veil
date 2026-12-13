@@ -10,6 +10,7 @@ import { dihedralAngle } from '../sim/bend';
 import { stretchConstraint, StretchKind } from '../sim/stretch';
 import { windAt } from '../sim/wind';
 import { AIR_DENSITY, type Vec3 } from '../types';
+import { GRAB_PATCH_TIME } from '../model/grabPatch';
 import type { SubstepGrab } from '../world/WorldCore';
 
 /** The simulation state of every vertex of a world, four floats per vertex. */
@@ -165,6 +166,38 @@ export function predict(
     pos[o] += p.dt * vel[o];
     pos[o + 1] += p.dt * vel[o + 1];
     pos[o + 2] += p.dt * vel[o + 2];
+  }
+}
+
+/**
+ * Grab patch (`grabPatch.wgsl`), after {@link predict}: pulls each vertex of a soft grab's patch
+ * towards the grabbed vertex's target plus the offset it had from the grabbed vertex when grabbed,
+ * `1 − exp(−dt · falloff / GRAB_PATCH_TIME)` of the way. On the substep that captures, the offsets
+ * are taken first, from the positions at the substep's start (`prev`). Pinned vertices stay put.
+ *
+ * @param offsets The patch's offsets, `[x, y, z, 0]` per patch vertex, kept between substeps.
+ */
+export function pullGrabPatch(
+  state: CpuState,
+  grab: SubstepGrab,
+  dt: number,
+  offsets: Float32Array,
+): void {
+  const { pos, prev } = state;
+  const patch = grab.patch;
+  if (!patch) return;
+  const c = 4 * grab.vertex;
+  for (let k = 0; k < patch.vertices.length; k++) {
+    const o = 4 * patch.vertices[k];
+    if (grab.capture) {
+      for (let a = 0; a < 3; a++) offsets[4 * k + a] = prev[o + a] - prev[c + a];
+    }
+    if (pos[o + 3] <= 0) continue;
+    const share = 1 - Math.exp((-dt * patch.falloff[k]) / GRAB_PATCH_TIME);
+    for (let a = 0; a < 3; a++) {
+      const goal = grab.target[a] + offsets[4 * k + a];
+      pos[o + a] += (goal - pos[o + a]) * share;
+    }
   }
 }
 
@@ -376,10 +409,12 @@ export function constrainVertices(
       const d = Math.hypot(dx, dy, dz);
       const max = vertexParams[o + 3];
       if (d > max) {
+        // A vertex a soft grab holds (made heavier, see `grab`) gives way in proportion.
+        const share = Math.min(1, pos[o + 3] / layout.restState[o + 3]);
         const k = max / d;
-        pos[o] = pos[a] + dx * k;
-        pos[o + 1] = pos[a + 1] + dy * k;
-        pos[o + 2] = pos[a + 2] + dz * k;
+        pos[o] += (pos[a] + dx * k - pos[o]) * share;
+        pos[o + 1] += (pos[a + 1] + dy * k - pos[o + 1]) * share;
+        pos[o + 2] += (pos[a + 2] + dz * k - pos[o + 2]) * share;
       }
     }
     if (p.colliderCount > 0) {
