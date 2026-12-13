@@ -5,7 +5,9 @@ import BendingExplorer from './explorers/BendingExplorer.vue';
 import ChainExplorer from './explorers/ChainExplorer.vue';
 import ColoringExplorer from './explorers/ColoringExplorer.vue';
 import EnergyExplorer from './explorers/EnergyExplorer.vue';
+import FrictionExplorer from './explorers/FrictionExplorer.vue';
 import GrainExplorer from './explorers/GrainExplorer.vue';
+import HoldExplorer from './explorers/HoldExplorer.vue';
 import TimeSteps from './explorers/TimeSteps.vue';
 import WindExplorer from './explorers/WindExplorer.vue';
 import './learn.css';
@@ -25,6 +27,8 @@ const theme: Theme = {
     app.component('EnergyExplorer', EnergyExplorer);
     app.component('WindExplorer', WindExplorer);
     app.component('ColoringExplorer', ColoringExplorer);
+    app.component('FrictionExplorer', FrictionExplorer);
+    app.component('HoldExplorer', HoldExplorer);
   },
 };
 export default theme;

@@ -1,5 +1,6 @@
 // Predict: remember where each vertex was, add gravity and its share of the air forces, and move it
-// freely for one substep. CPU twin: `predict` in src/cpu/kernels.ts.
+// freely for one substep; the grabbed vertex jumps to its target. CPU twin: `predict` in
+// src/cpu/kernels.ts.
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> pos: array<vec4<f32>>;
@@ -17,6 +18,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let p = pos[i];
   prev[i] = vec4<f32>(p.xyz, 0.0);
+  if (i == params.grabVertex) {
+    pos[i] = vec4<f32>(params.grabTarget, p.w);
+    return;
+  }
   if (p.w <= 0.0) {
     return;
   }

@@ -11,8 +11,9 @@ nothing about garments or rendering engines.
 - **API reference:** <https://ezequielwajs.com/veil/api/>
 
 Status: early. The core solver works: woven fabric (warp, weft and shear stiffness, grain),
-bending, damping and gusty wind with drag and lift per triangle, on the GPU and checked against a
-CPU reference. Collisions are next; see the milestones in [CLAUDE.md](CLAUDE.md).
+bending, damping and gusty wind with drag and lift per triangle; planes, spheres and capsules with
+friction; long-range attachments to pins; grabbing and dragging. All on the GPU and checked
+against a CPU reference. Self-collision is next; see the milestones in [CLAUDE.md](CLAUDE.md).
 
 ## Use
 
@@ -27,6 +28,7 @@ const cloth = world.addCloth({
   material: { density: 0.1, bendCompliance: 1 / 2e-6, grainAngle: Math.PI / 4 }, // satin, bias cut
 });
 world.setWind({ velocity: [3, 0, 0], gustiness: 0.5 });
+world.addCollider({ kind: 'sphere', center: [0, 0.5, 0], radius: 0.2, friction: 0.5 });
 
 function frame(dt: number) {
   world.step(dt);

@@ -19,6 +19,8 @@ Given per cloth (`addCloth({ ..., material })`); anything left out takes the def
 | `drag`            |         | 1          | aerodynamic drag coefficient                          | 0.8 – 1.3                                       |
 | `lift`            |         | 0.5        | aerodynamic lift coefficient                          | 0 – 1                                           |
 | `grainAngle`      | rad     | 0          | warp direction from the UV v axis, towards +u         | 0 straight grain, π/4 bias                      |
+| `thickness`       | m       | 0.003      | how far the cloth stays from colliders' surfaces      | 0.001 – 0.005                                   |
+| `friction`        |         | 0.4        | friction against colliders (combined with theirs)     | satin 0.2, cotton 0.5, wool 0.7                 |
 
 Stiffness is entered as compliance (its inverse) because that's what XPBD takes, and because 0
 then means "rigid" cleanly. Stretch compliances are per unit of fabric, not per triangle: Veil divides
@@ -39,6 +41,11 @@ cotton, 5 cm for denim. Stiff bending on fine meshes has a limit; see
 | `pinned`      | vertices held in place                                                               |
 | `uvs`         | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner |
 | `restBending` | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles         |
+| `attachments` | long-range attachments to the pins: `true` (default, tight), `false`, or a slack     |
+
+A slack of 0.2 lets each vertex get 20 % farther from its nearest pin than the fabric between them
+measures at rest: use it for fabrics that should stretch under their weight, such as a bias cut. See
+[Holding and grabbing](../guide/holding).
 
 ## World
 
@@ -61,3 +68,24 @@ meshes) at a proportional cost.
 | `gustiness` |      | 0           | 0 steady, 1 swinging between calm and twice the mean           |
 
 Air density is fixed at 1.225 kg/m³ (`AIR_DENSITY`).
+
+## Colliders
+
+`world.addCollider(spec)` returns a handle for `updateCollider(handle, spec)` (move it; the substeps
+blend from the old pose to the new one) and `removeCollider(handle)`. Up to 16 per world
+(`MAX_COLLIDERS`).
+
+| `kind`      | Fields                 | What it is                                      |
+| ----------- | ---------------------- | ----------------------------------------------- |
+| `'plane'`   | `point`, `normal` (m)  | endless plane; cloth stays on the normal's side |
+| `'sphere'`  | `center`, `radius` (m) | a ball                                          |
+| `'capsule'` | `a`, `b`, `radius` (m) | a rod with rounded ends (rail, arm, bar)        |
+
+Every collider takes an optional `friction`, default 0.5 (`DEFAULT_COLLIDER_FRICTION`). Contact
+friction is $\sqrt{\mu_\text{cloth}\,\mu_\text{collider}}$. See
+[Collisions and friction](../guide/collisions).
+
+## Grab
+
+`world.grab(cloth, vertex, target)` holds one vertex at `target` (meters), `world.moveGrab(target)`
+moves it, `world.release()` lets go. One grab per world. Resetting the cloth releases it.

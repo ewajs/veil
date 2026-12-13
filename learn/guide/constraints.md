@@ -64,8 +64,8 @@ a frame runs about ten substeps of 1/600 s, each solving every constraint once.
 One pass per substep can only do so much. If a constraint is so stiff that a single pass can't
 reach it, the result is softer than asked. With Veil's defaults this doesn't matter for stretching
 (fabric is meant to be nearly rigid there, and it is), but it shows in two places: a cloth hanging
-from two pins sags a little more than it should (the next milestone adds long-range attachments for
-that), and very stiff bending on very fine meshes (chapter 5).
+from two pins sags more than it should (long-range attachments fix that, chapter 10), and very
+stiff bending on very fine meshes (chapter 5).
 :::
 
 ## The precise version

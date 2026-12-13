@@ -11,6 +11,8 @@ const guide = [
   { text: '6. Coming to rest', link: '/guide/rest' },
   { text: '7. Wind', link: '/guide/wind' },
   { text: '8. Solving in parallel', link: '/guide/parallel' },
+  { text: '9. Collisions and friction', link: '/guide/collisions' },
+  { text: '10. Holding and grabbing', link: '/guide/holding' },
 ];
 
 /** Precise pages: the math, the GPU layout, every parameter. */

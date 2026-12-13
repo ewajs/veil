@@ -1,7 +1,7 @@
 import type { Vec3 } from '../types';
 
 /** Size of `Params` in `common.wgsl`, bytes. */
-export const PARAMS_SIZE = 48;
+export const PARAMS_SIZE = 80;
 
 /** One substep's values for the `Params` uniform. */
 export interface ParamsValues {
@@ -19,7 +19,20 @@ export interface ParamsValues {
   readonly wind: Vec3;
   /** Wind gustiness, 0 to 1. */
   readonly gustiness: number;
+  /** Fraction of the frame at the start of the substep. */
+  readonly fraction0: number;
+  /** Fraction of the frame at its end. */
+  readonly fraction: number;
+  /** World index of the grabbed vertex, or `NO_GRAB`. */
+  readonly grabVertex: number;
+  /** Where the grabbed vertex is at the end of the substep, meters. */
+  readonly grabTarget: Vec3;
+  /** Colliders in the colliders uniform. */
+  readonly colliderCount: number;
 }
+
+/** `grabVertex` when nothing is grabbed. */
+export const NO_GRAB = 0xffffffff;
 
 /**
  * Writes one `Params` struct (see `common.wgsl`) at byte `offset` of `target`. Field offsets follow
@@ -39,5 +52,13 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   u[8] = v.vertexCount;
   u[9] = v.triangleCount;
   f[10] = v.time;
-  f[11] = 0;
+  f[11] = v.fraction0;
+  f[12] = v.grabTarget[0];
+  f[13] = v.grabTarget[1];
+  f[14] = v.grabTarget[2];
+  u[15] = v.grabVertex;
+  f[16] = v.fraction;
+  u[17] = v.colliderCount;
+  f[18] = 0;
+  f[19] = 0;
 }

@@ -21,8 +21,12 @@ the precise version: a formula or two, and where to find it in the code.
 7. [Wind](./wind): drag and lift on every triangle, and gusts that travel.
 8. [Solving in parallel](./parallel): how the graphics card solves thousands of constraints at
    once, and what a frame costs.
+9. [Collisions and friction](./collisions): floors, balls and rails, and why a cloth on a slope
+   holds or slides.
+10. [Holding and grabbing](./holding): pins, the leashes that stop a hanging cloth from sagging,
+    and dragging it with the mouse.
 
-Collisions and grabbing the cloth come next.
+The cloth colliding with itself comes next.
 
 ## How to read it
 
@@ -46,5 +50,7 @@ Collisions and grabbing the cloth come next.
 | Warp, weft     | The lengthwise and crosswise threads of a woven fabric.                       |
 | Bias           | The diagonal of the weave, where woven fabric gives most.                     |
 | Damping        | Whatever takes motion out, so things come to rest.                            |
+| Collider       | A body the cloth can't go through: a plane, a ball or a capsule.              |
+| Friction       | What resists sliding where the cloth touches a collider.                      |
 | WebGPU         | The browser's access to the graphics card, including general computation.     |
 | Compute shader | A small program the graphics card runs on many items at once.                 |

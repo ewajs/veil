@@ -33,7 +33,8 @@ describe('a cloth hanging from its top edge', () => {
 
   it('sags less as the substeps get smaller (the solver converges)', () => {
     const hem = (substepDt: number) => {
-      const spec = hangingSquare(20);
+      // Without long-range attachments, which would hide the solver's own sag.
+      const spec = { ...hangingSquare(20), attachments: false };
       const { world, cloth } = single(spec, { substepDt });
       run(world, 4);
       return hemHeight(spec, world.positions(cloth));
@@ -70,7 +71,7 @@ describe('a cloth hanging from two corners', () => {
 describe('grain', () => {
   it('a bias cut hangs longer than the straight grain', () => {
     const hem = (grainAngle: number) => {
-      const spec = hangingSquare(20, { grainAngle, shearCompliance: 1 });
+      const spec = { ...hangingSquare(20, { grainAngle, shearCompliance: 1 }), attachments: 0.2 };
       const { world, cloth } = single(spec);
       run(world, 5);
       return hemHeight(spec, world.positions(cloth));

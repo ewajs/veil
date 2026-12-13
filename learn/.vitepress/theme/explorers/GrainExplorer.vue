@@ -13,13 +13,20 @@ const shearLog = ref(-0.5);
 const shear = computed(() => 10 ** shearLog.value);
 const hems = ref([0, 0]);
 
+// Long-range attachments with 20% slack, so the bias cut is free to lengthen (chapter 10).
 const specs = () => [
-  hangingCloth(CELLS, SIZE, -0.36, { shearCompliance: 1 / shear.value, damping: 1 }),
-  hangingCloth(CELLS, SIZE, 0.36, {
-    shearCompliance: 1 / shear.value,
-    damping: 1,
-    grainAngle: Math.PI / 4,
-  }),
+  {
+    ...hangingCloth(CELLS, SIZE, -0.36, { shearCompliance: 1 / shear.value, damping: 1 }),
+    attachments: 0.2,
+  },
+  {
+    ...hangingCloth(CELLS, SIZE, 0.36, {
+      shearCompliance: 1 / shear.value,
+      damping: 1,
+      grainAngle: Math.PI / 4,
+    }),
+    attachments: 0.2,
+  },
 ];
 let current = specs();
 const sim = useClothSim(

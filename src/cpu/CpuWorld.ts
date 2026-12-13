@@ -4,12 +4,14 @@ import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import {
   aeroForces,
+  constrainVertices,
   predict,
   solveBend,
   solveStretch,
   updateVelocities,
   vertexNormals,
   type CpuState,
+  type SubstepParams,
 } from './kernels';
 
 /**
@@ -92,13 +94,19 @@ export class CpuWorld extends WorldCore {
 
   /** @inheritDoc */
   protected simulate(plan: SubstepPlan): void {
+    const colliders = this.colliderData();
     for (let s = 0; s < plan.count; s++) {
-      const params = {
+      const params: SubstepParams = {
         dt: plan.dt,
         gravity: this.options.gravity,
         time: this.time + s * plan.dt,
         wind: this.wind.velocity,
         gustiness: this.wind.gustiness,
+        fraction0: s / plan.count,
+        fraction: (s + 1) / plan.count,
+        grab: this.substepGrab(s, plan),
+        colliders,
+        colliderCount: this.colliderCount,
       };
       const { stretch, bend, vertexParams } = this.layout;
       aeroForces(this.#state, this.layout, params, this.#force);
@@ -115,8 +123,14 @@ export class CpuWorld extends WorldCore {
       for (let c = 0; c + 1 < bend.colorStart.length; c++) {
         solveBend(this.#state, bend, bend.colorStart[c], bend.colorStart[c + 1], params);
       }
+      constrainVertices(this.#state, this.layout, params);
       updateVelocities(this.#state, vertexParams, params);
     }
+  }
+
+  /** @inheritDoc */
+  protected setInverseMass(vertex: number, invMass: number): void {
+    this.#state.pos[4 * vertex + 3] = invMass;
   }
 
   #xyz(data: Float32Array, r: ClothRange): Float32Array {

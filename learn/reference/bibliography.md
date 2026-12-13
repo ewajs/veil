@@ -35,6 +35,16 @@ fine under Veil's MIT license; no code was taken from any of them.
   Animations._ Journal of WSCG. Drag and lift per triangle from the relative wind.
   [Chapter 7](../guide/wind).
 
+## Contact and holding
+
+- **Macklin, Müller, Chentanez, Kim (2014).** _Unified Particle Physics for Real-Time
+  Applications._ SIGGRAPH. Position-level friction: the slide over a step is removed up to μ times
+  the penetration depth. [Chapter 9](../guide/collisions).
+- **Kim, Chentanez, Müller (2012).** _Long Range Attachments: A Method to Simulate Inextensible
+  Clothing in Computer Games._ Symposium on Computer Animation. Each vertex leashed to its nearest
+  pin by its distance along the mesh, so hanging cloth doesn't over-stretch.
+  [Chapter 10](../guide/holding).
+
 ## Fabric data
 
 - **Kawabata (1980).** _The Standardization and Analysis of Hand Evaluation._ The KES instruments

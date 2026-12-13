@@ -1,4 +1,5 @@
 import { DEFAULT_MATERIAL, type ClothSpec, type Material } from '../types';
+import { buildAttachments, NO_ANCHOR, type Attachments } from './attachments';
 import { buildBendingStencils } from './bending';
 import { colorConstraints } from './coloring';
 import { buildStretchRest } from './stretch';
@@ -59,6 +60,11 @@ export interface ClothModel {
    * `rest` is `[restAngle, 0, 0, 0]`; `compliance` is `[bendCompliance / weight, internalDamping, 0, 0]`.
    */
   readonly bend: ConstraintSet;
+  /**
+   * Long-range attachments: each vertex's nearest pinned vertex (local index, or `NO_ANCHOR` when it
+   * has none or attachments are off) and the most it may be from it, meters.
+   */
+  readonly attachments: Attachments;
 }
 
 /** Reorders `arity`-wide rows of `data` (`width` values per row) by `order`. */
@@ -154,6 +160,8 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     'damping',
     'drag',
     'lift',
+    'thickness',
+    'friction',
   ] as const) {
     if (!(material[key] >= 0)) throw new Error(`[veil] material.${key} must be zero or positive`);
   }
@@ -203,6 +211,18 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     colorStart: bendColors.colorStart,
   };
 
+  const slack = spec.attachments === true || spec.attachments === undefined ? 0 : spec.attachments;
+  if (slack !== false && !(slack >= 0)) {
+    throw new Error('[veil] attachments must be true, false or a slack of zero or more');
+  }
+  const attachments =
+    slack === false
+      ? {
+          anchor: new Uint32Array(vertexCount).fill(NO_ANCHOR),
+          distance: new Float32Array(vertexCount),
+        }
+      : buildAttachments(positions, triangles, (v) => invMass[v] === 0, slack);
+
   return {
     vertexCount,
     triangleCount,
@@ -214,5 +234,6 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     material,
     stretch,
     bend,
+    attachments,
   };
 }

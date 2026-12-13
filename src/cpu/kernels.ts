@@ -3,11 +3,14 @@
  * in a loop, what its shader does in one GPU thread per item, in the same order of passes, so the CPU
  * reference and the GPU agree up to floating-point rounding. Keep each pair in step.
  */
+import { NO_ANCHOR } from '../model/attachments';
 import type { MergedConstraints, WorldLayout } from '../model/layout';
+import { collideVertex } from '../sim/colliders';
 import { dihedralAngle } from '../sim/bend';
 import { stretchConstraint, StretchKind } from '../sim/stretch';
 import { windAt } from '../sim/wind';
 import { AIR_DENSITY, type Vec3 } from '../types';
+import type { SubstepGrab } from '../world/WorldCore';
 
 /** The simulation state of every vertex of a world, four floats per vertex. */
 export interface CpuState {
@@ -31,6 +34,16 @@ export interface SubstepParams {
   readonly wind: Vec3;
   /** Wind gustiness, 0 to 1. */
   readonly gustiness: number;
+  /** Fraction of the frame at the start of the substep (colliders move through the frame). */
+  readonly fraction0: number;
+  /** Fraction of the frame at its end. */
+  readonly fraction: number;
+  /** The grabbed vertex and its target for this substep, or null. */
+  readonly grab: SubstepGrab | null;
+  /** Packed colliders (see `packColliders`). */
+  readonly colliders: Float32Array;
+  /** Number of colliders in {@link SubstepParams.colliders}. */
+  readonly colliderCount: number;
 }
 
 const air: [number, number, number] = [0, 0, 0];
@@ -106,7 +119,8 @@ export function aeroForces(
 /**
  * Predict (`predict.wgsl`): remember where each vertex was, add gravity and its share of the air
  * forces (from {@link aeroForces}) to its velocity, and move it freely for one substep. Constraints
- * correct these guesses afterwards. Pinned vertices (inverse mass 0) stay put.
+ * correct these guesses afterwards. Pinned vertices (inverse mass 0) stay put; the grabbed vertex
+ * (also inverse mass 0) jumps to its target.
  */
 export function predict(
   state: CpuState,
@@ -122,6 +136,10 @@ export function predict(
     prev[o] = pos[o];
     prev[o + 1] = pos[o + 1];
     prev[o + 2] = pos[o + 2];
+    if (p.grab && i === p.grab.vertex) {
+      [pos[o], pos[o + 1], pos[o + 2]] = p.grab.target;
+      continue;
+    }
     const w = pos[o + 3];
     if (w <= 0) continue;
     // Each triangle's air force is shared equally by its three corners.
@@ -146,7 +164,8 @@ export function predict(
 
 /**
  * Velocities (`velocities.wgsl`): each vertex's new velocity is how far it actually moved this
- * substep, after the constraints, divided by the substep's duration. Pinned vertices keep zero.
+ * substep, after the constraints, divided by the substep's duration (zero for pinned vertices, which
+ * don't move; the grabbed vertex's is its target's, so it flies on when let go).
  */
 export function updateVelocities(
   state: CpuState,
@@ -157,10 +176,6 @@ export function updateVelocities(
   const n = pos.length / 4;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
-    if (pos[o + 3] <= 0) {
-      vel[o] = vel[o + 1] = vel[o + 2] = 0;
-      continue;
-    }
     // Plain damping, implicit so it can never overshoot: v ← v / (1 + damping · h).
     const keep = 1 / (p.dt * (1 + vertexParams[o] * p.dt));
     vel[o] = (pos[o] - prev[o]) * keep;
@@ -290,6 +305,54 @@ export function solveBend(
     if (Number.isNaN(theta)) continue;
     const C = theta - c.rest[4 * n];
     project(state, bendVerts, 4, bendGrad, C, c.compliance[4 * n], c.compliance[4 * n + 1], p.dt);
+  }
+}
+
+/**
+ * Per-vertex constraints (`collide.wgsl`), after stretch and bending, one vertex at a time:
+ *
+ * 1. Long-range attachment: if the vertex is farther from its anchor (its nearest pinned vertex)
+ *    than their distance along the fabric at rest, pull it straight back to that distance.
+ * 2. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
+ *
+ * Each vertex writes only itself, so no coloring is needed. Last in the substep, so nothing undoes
+ * the collisions.
+ */
+export function constrainVertices(state: CpuState, layout: WorldLayout, p: SubstepParams): void {
+  const { pos, prev } = state;
+  const { vertexParams, vertexAnchor } = layout;
+  const n = pos.length / 4;
+  for (let i = 0; i < n; i++) {
+    const o = 4 * i;
+    if (pos[o + 3] <= 0) continue;
+    const anchor = vertexAnchor[i];
+    if (anchor !== NO_ANCHOR) {
+      const a = 4 * anchor;
+      const dx = pos[o] - pos[a];
+      const dy = pos[o + 1] - pos[a + 1];
+      const dz = pos[o + 2] - pos[a + 2];
+      const d = Math.hypot(dx, dy, dz);
+      const max = vertexParams[o + 3];
+      if (d > max) {
+        const k = max / d;
+        pos[o] = pos[a] + dx * k;
+        pos[o + 1] = pos[a + 1] + dy * k;
+        pos[o + 2] = pos[a + 2] + dz * k;
+      }
+    }
+    if (p.colliderCount > 0) {
+      collideVertex(
+        pos,
+        prev,
+        o,
+        p.colliders,
+        p.colliderCount,
+        vertexParams[o + 1],
+        vertexParams[o + 2],
+        p.fraction0,
+        p.fraction,
+      );
+    }
   }
 }
 

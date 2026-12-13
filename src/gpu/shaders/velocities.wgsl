@@ -1,5 +1,5 @@
 // Velocities: how far each vertex actually moved this substep, over the substep's duration, with
-// plain damping. CPU twin: `updateVelocities` in src/cpu/kernels.ts.
+// plain damping (pinned vertices didn't move, so theirs is zero). CPU twin: `updateVelocities` in src/cpu/kernels.ts.
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> pos: array<vec4<f32>>;
@@ -14,10 +14,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let p = pos[i];
-  if (p.w <= 0.0) {
-    vel[i] = vec4<f32>(0.0);
-    return;
-  }
   let keep = 1.0 / (params.dt * (1.0 + vertexParams[i].x * params.dt));
   vel[i] = vec4<f32>((p.xyz - prev[i].xyz) * keep, 0.0);
 }

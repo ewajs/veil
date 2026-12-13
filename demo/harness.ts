@@ -7,6 +7,7 @@ import {
   createGrid,
   createWorld,
   type ClothSpec,
+  type Vec3,
   type WindSpec,
   type WorldOptions,
 } from '../src';
@@ -45,15 +46,27 @@ export interface Timing {
   readonly mergedMs: number;
 }
 
+/** Extras for {@link Harness.compare}. */
+export interface CompareOptions {
+  /** World options for both worlds. */
+  readonly world?: WorldOptions;
+  /** Wind for both worlds. */
+  readonly wind?: WindSpec;
+  /** Grab `vertex` on the first frame and drag it in a straight line by `by` meters over the run. */
+  readonly drag?: { readonly vertex: number; readonly by: Vec3 };
+}
+
 /** What `window.harness` offers the e2e tests. */
 export interface Harness {
-  /** Steps `scene` for `frames` frames of `frameDt` on both worlds and compares the positions. */
+  /**
+   * Steps `scene` (its cloth and colliders) for `frames` frames of `frameDt` on both worlds and
+   * compares the positions.
+   */
   compare(
     scene: SceneId,
     frames: number,
     frameDt: number,
-    options?: WorldOptions,
-    wind?: WindSpec,
+    options?: CompareOptions,
   ): Promise<Agreement>;
   /** Times `frames` frames for square cloths of each size, colored and with one dispatch per kind. */
   timing(sizes: readonly number[], frames: number): Promise<Timing[]>;
@@ -108,23 +121,43 @@ function meanY(p: Float32Array): number {
 }
 
 window.harness = {
-  async compare(id, frames, frameDt, options = {}, wind) {
-    const spec = SCENES[id]().cloth;
+  async compare(id, frames, frameDt, { world = {}, wind, drag } = {}) {
+    const scene = SCENES[id]();
+    const spec = scene.cloth;
     const dev = await device();
-    const gpu = await createWorld({ ...options, device: dev });
-    const cpu = createCpuWorld(options);
+    const gpu = await createWorld({ ...world, device: dev });
+    const cpu = createCpuWorld(world);
     const g = gpu.addCloth(spec);
     const c = cpu.addCloth(spec);
+    for (const collider of scene.colliders) {
+      gpu.addCollider(collider);
+      cpu.addCollider(collider);
+    }
     if (wind) {
       gpu.setWind(wind);
       cpu.setWind(wind);
     }
+    // Where the dragged vertex is meant to be after frame f (0 = where it starts).
+    const dragTarget = (f: number): Vec3 => {
+      const v = drag?.vertex ?? 0;
+      const k = f / frames;
+      return [0, 1, 2].map(
+        (i) => spec.positions[3 * v + i] + k * (drag?.by[i] ?? 0),
+      ) as unknown as Vec3;
+    };
+    const run = (w: typeof cpu | typeof gpu, cloth: typeof c): void => {
+      if (drag) w.grab(cloth, drag.vertex, dragTarget(0));
+      for (let f = 0; f < frames; f++) {
+        if (drag) w.moveGrab(dragTarget(f + 1));
+        w.step(frameDt);
+      }
+    };
     await dev.queue.onSubmittedWorkDone();
     const started = performance.now();
-    for (let f = 0; f < frames; f++) gpu.step(frameDt);
+    run(gpu, g);
     await dev.queue.onSubmittedWorkDone();
     const gpuMsPerFrame = (performance.now() - started) / frames;
-    for (let f = 0; f < frames; f++) cpu.step(frameDt);
+    run(cpu, c);
     const a = await gpu.readPositions(g);
     const b = cpu.positions(c);
     let maxError = 0;
