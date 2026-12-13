@@ -75,6 +75,8 @@ interface Buffers {
   readonly bendIndices: GPUBuffer;
   readonly bendRest: GPUBuffer;
   readonly bendCompliance: GPUBuffer;
+  /** Each hinge's XPBD multiplier over a substep's bending passes. */
+  readonly bendLambda: GPUBuffer;
   /** One `Range` per color run, stretch colors first, then bending. */
   readonly ranges: GPUBuffer;
 }
@@ -303,8 +305,8 @@ export class GpuWorld extends WorldCore {
       run('predict', [offset], vertexCount);
       if (EXPERIMENTS.oneDispatchPerKind) {
         // The two whole-set ranges sit after the color runs (see #rangesData).
-        run('stretch', [offset, (stretchColors + bendColors) * stride], stretch.count);
-        run('bend', [offset, (stretchColors + bendColors + 1) * stride], bend.count);
+        run('stretch', [offset, (stretchColors + 2 * bendColors) * stride], stretch.count);
+        run('bend', [offset, (stretchColors + 2 * bendColors + 1) * stride], bend.count);
         run('collide', [offset], vertexCount);
         run('velocities', [offset], vertexCount);
         continue;
@@ -313,9 +315,13 @@ export class GpuWorld extends WorldCore {
         const count = stretch.colorStart[c + 1] - stretch.colorStart[c];
         run('stretch', [offset, c * this.#paramsStride], count);
       }
-      for (let c = 0; c < bendColors; c++) {
-        const count = bend.colorStart[c + 1] - bend.colorStart[c];
-        run('bend', [offset, (stretchColors + c) * this.#paramsStride], count);
+      for (let i = 0; i < this.options.bendIterations; i++) {
+        // First pass: the runs that zero each hinge's λ; later passes: the ones that keep it.
+        const base = stretchColors + (i === 0 ? 0 : bendColors);
+        for (let c = 0; c < bendColors; c++) {
+          const count = bend.colorStart[c + 1] - bend.colorStart[c];
+          run('bend', [offset, (base + c) * this.#paramsStride], count);
+        }
       }
       run('collide', [offset], vertexCount);
       run('velocities', [offset], vertexCount);
@@ -386,26 +392,31 @@ export class GpuWorld extends WorldCore {
       bendIndices: make('bendIndices', nonEmpty(layout.bend.indices), storage),
       bendRest: make('bendRest', nonEmpty(layout.bend.rest), storage),
       bendCompliance: make('bendCompliance', nonEmpty(layout.bend.compliance), storage),
+      bendLambda: make('bendLambda', new Float32Array(Math.max(1, layout.bend.count)), storage),
       ranges: make('ranges', this.#rangesData(layout), GPUBufferUsage.UNIFORM),
     };
   }
 
   /**
-   * One `Range { start, count }` per color run, `#paramsStride` bytes apart (dynamic offsets): the
-   * stretch colors, the bend colors, then the whole stretch set and the whole bend set (for
-   * {@link EXPERIMENTS}).
+   * One `Range { start, count, first }` per color run, `#paramsStride` bytes apart (dynamic
+   * offsets): the stretch colors; the bend colors for a substep's first pass (`first` set: λ starts
+   * at 0); the bend colors again for later passes; then the whole stretch set and the whole bend set
+   * (for {@link EXPERIMENTS}).
    */
   #rangesData(layout: WorldLayout): Uint32Array {
-    const runs: [number, number][] = [];
-    for (const set of [layout.stretch, layout.bend]) {
+    const runs: [number, number, number][] = [];
+    const colorRuns = (set: WorldLayout['bend'], first: number) => {
       for (let c = 0; c + 1 < set.colorStart.length; c++) {
-        runs.push([set.colorStart[c], set.colorStart[c + 1] - set.colorStart[c]]);
+        runs.push([set.colorStart[c], set.colorStart[c + 1] - set.colorStart[c], first]);
       }
-    }
-    runs.push([0, layout.stretch.count], [0, layout.bend.count]);
+    };
+    colorRuns(layout.stretch, 0);
+    colorRuns(layout.bend, 1);
+    colorRuns(layout.bend, 0);
+    runs.push([0, layout.stretch.count, 0], [0, layout.bend.count, 1]);
     const stride = this.#paramsStride / 4;
     const data = new Uint32Array(Math.max(1, runs.length) * stride);
-    runs.forEach(([start, count], i) => data.set([start, count], i * stride));
+    runs.forEach((run, i) => data.set(run, i * stride));
     return data;
   }
 
@@ -441,7 +452,14 @@ export class GpuWorld extends WorldCore {
         b.stretchRest,
         b.stretchCompliance,
       ]),
-      bend: group('bend', [b.pos, b.prev, b.bendIndices, b.bendRest, b.bendCompliance]),
+      bend: group('bend', [
+        b.pos,
+        b.prev,
+        b.bendIndices,
+        b.bendRest,
+        b.bendCompliance,
+        b.bendLambda,
+      ]),
       collide: group('collide', [b.pos, b.prev, b.vertexParams, b.vertexAnchor, this.#colliders]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [

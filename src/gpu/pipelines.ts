@@ -90,6 +90,7 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
       'read-only-storage',
+      'storage',
     ],
   },
   collide: {

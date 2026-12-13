@@ -70,10 +70,17 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   per frame. Measured in milestone 2 (M1 Pro): ~290 dispatches and 1.3 ms per 60 Hz frame at 1.7k
   vertices, ~4 µs per dispatch; one dispatch per kind (the floor for Jacobi) would save ≤ 1 ms, so
   coloring stays (revisit on phones). `EXPERIMENTS.oneDispatchPerKind` in `GpuWorld.ts` reruns it.
-- **Known limit: one iteration per substep can't make fine meshes stiff against bending.** A
-  12 cm strip droops alike at 2 cm and 1 cm triangles up to ~3·10⁻⁵ N·m; stiffer or finer, it comes
-  out softer. Fine for the target fabrics (10⁻⁷–10⁻⁵ N·m). If stiff fabrics are needed: more
-  substeps or extra bending passes, or multi-triangle bending.
+- **Bending reach.** With nearly rigid hinges, one pass per substep removes ~1/N² of the error
+  along N hinges while gravity re-adds it each substep, so stiff bending on fine meshes comes out
+  softer, independently of the stiffness asked. Measured on a 12 cm strip (Dec 13, 2026): 1 and 2 cm
+  triangles agree within millimeters up to 1e-4 N·m, which covers garment fabrics (1e-7–5e-5) and
+  8× collars; at 3e-4 the 1 cm mesh is 2 cm too soft; 4 mm meshes hang at any stiffness.
+  `bendIterations` (world option, default 1) runs the bending colors k times per substep with λ
+  accumulated per hinge (`bendLambda`): 4 passes take 1e-3 N·m on 1 cm from 8.5 to 6.0 cm droop
+  (converged ≈ 2.7). Cost grows with N², so it's for stiff parts, not a default.
+- **Bending varies per vertex**: `bendScale` (multiplier, hinge = mean of its edge's ends) and
+  `restBending` as a per-vertex mask (sewn shape kept where both edge ends are marked), for collars,
+  cuffs, hoods. Cloth's adapter maps its `ClothSpec.stiffness` to both.
 - **No atomics in shaders**, in particular no `atomicCompareExchangeWeak`: WebKit's Metal backend
   miscompiles it (see Cloth's `webkitShaderPatch.ts`). Scatter is done as gather (each vertex reads its
   triangles through a vertex→triangle CSR list).
@@ -133,8 +140,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   markdown-it-mathjax3 (learning site), TypeDoc (API reference), plus the usual tooling. The library
   itself has no runtime dependencies.
 - **One site on GitHub Pages** from `main`: the demo at `/veil/`, the learning site at
-  `/veil/learn/`, the API reference at `/veil/api/`, built into `dist/site`. The deploy job skips
-  itself until the owner turns Pages on (Settings > Pages > Source: GitHub Actions).
+  `/veil/learn/`, the API reference at `/veil/api/`, built into `dist/site`. Pages is on (Dec 13,
+  2026): every merge to `main` deploys.
 - **Package name `@ewajs/veil`**, `"private": true` for now (no npm publish). The repo is public,
   so Cloth can depend on `github:ewajs/veil#v0.1.0` without tokens or secrets.
 

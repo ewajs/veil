@@ -27,11 +27,13 @@ export interface BendingStencils {
 /**
  * Finds every edge shared by two triangles and builds its stencil. Boundary edges (one triangle)
  * have no hinge; edges shared by more than two triangles (non-manifold) keep the first pair only.
+ * `restBending` as in `ClothSpec.restBending`: a mask keeps the rest angle of hinges whose edge has
+ * both ends marked.
  */
 export function buildBendingStencils(
   positions: Float32Array,
   triangles: Uint32Array,
-  restBending: 'flat' | 'mesh',
+  restBending: 'flat' | 'mesh' | Uint8Array,
 ): BendingStencils {
   const triangleCount = triangles.length / 3;
   const vertexCount = positions.length / 3;
@@ -77,7 +79,10 @@ export function buildBendingStencils(
       );
     };
     weight[s] = (e * e) / (area(p0, p1, p2) + area(p1, p0, p3));
-    restAngle[s] = restBending === 'mesh' ? dihedralAngle(positions, 3, p0, p1, p2, p3) : 0;
+    const keep =
+      restBending === 'mesh' ||
+      (restBending instanceof Uint8Array && restBending[p0] !== 0 && restBending[p1] !== 0);
+    restAngle[s] = keep ? dihedralAngle(positions, 3, p0, p1, p2, p3) : 0;
   }
   return { count, indices, restAngle, weight };
 }

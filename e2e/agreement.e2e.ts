@@ -59,4 +59,18 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.meanError).toBeLessThan(5e-4);
     expect(r.maxError).toBeLessThan(1e-2);
   });
+
+  test('flag with stiffer, multi-pass bending, short run: same positions', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() =>
+      window.harness!.compare('flag', 6, 1 / 60, {
+        world: { bendIterations: 3 },
+        bendScale: 20,
+        wind: { velocity: [0, 0, 4], gustiness: 0.6 },
+      }),
+    );
+    console.log('[agreement] flag, 3 bending passes, 20× bending, 0.1 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.005);
+    expect(r.maxError).toBeLessThan(5e-4);
+  });
 });

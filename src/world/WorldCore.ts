@@ -3,6 +3,7 @@ import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout'
 import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
 import {
+  DEFAULT_BEND_ITERATIONS,
   DEFAULT_GRAVITY,
   DEFAULT_MAX_FRAME_DT,
   DEFAULT_SUBSTEP_DT,
@@ -32,6 +33,8 @@ export interface ResolvedOptions {
   readonly maxFrameDt: number;
   /** See {@link WorldOptions.gravity}. */
   readonly gravity: Vec3;
+  /** See {@link WorldOptions.bendIterations}. */
+  readonly bendIterations: number;
 }
 
 interface ClothEntry {
@@ -92,8 +95,13 @@ export abstract class WorldCore {
       substepDt: options.substepDt ?? DEFAULT_SUBSTEP_DT,
       maxFrameDt: options.maxFrameDt ?? DEFAULT_MAX_FRAME_DT,
       gravity: options.gravity ?? DEFAULT_GRAVITY,
+      bendIterations: options.bendIterations ?? DEFAULT_BEND_ITERATIONS,
     };
     if (!(this.options.substepDt > 0)) throw new Error('[veil] substepDt must be positive');
+    const it = this.options.bendIterations;
+    if (!Number.isInteger(it) || it < 1) {
+      throw new Error('[veil] bendIterations must be a whole number, 1 or more');
+    }
     if (!(this.options.maxFrameDt >= this.options.substepDt)) {
       throw new Error('[veil] maxFrameDt must be at least substepDt');
     }

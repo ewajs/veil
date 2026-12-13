@@ -83,9 +83,18 @@ export interface ClothSpec {
   readonly uvs?: Float32Array;
   /**
    * Shape the fabric bends back towards: `'flat'` (default) for cloth cut flat, as nearly all of it
-   * is; `'mesh'` to keep the rest mesh's folds, for a pleat or a molded shape.
+   * is; `'mesh'` to keep the rest mesh's folds, for a pleat or a molded shape; or a mask, one byte per
+   * vertex, to keep the rest mesh's shape only in the marked parts (a collar, a cuff, a hood's shell)
+   * and bend back towards flat elsewhere. A hinge keeps its rest angle when both ends of its edge are
+   * marked (non-zero).
    */
-  readonly restBending?: 'flat' | 'mesh';
+  readonly restBending?: 'flat' | 'mesh' | Uint8Array;
+  /**
+   * Bending stiffness multiplier per vertex, on top of the material's (1 = the material's own): over
+   * 1 for structured parts (a collar interfaced to be 8 times stiffer), under 1 for softer ones. Each
+   * hinge takes the mean of the two ends of its edge. Default: 1 everywhere.
+   */
+  readonly bendScale?: Float32Array;
   /** The fabric. */
   readonly material?: Material;
   /**
@@ -183,7 +192,17 @@ export interface WorldOptions {
   readonly maxFrameDt?: number;
   /** Gravity, m/s². Default `[0, -9.81, 0]`. */
   readonly gravity?: Vec3;
+  /**
+   * Bending passes per substep. One pass per substep can only carry a bending moment along a few
+   * hinges, so stiff fabrics (denim, a collar) on fine meshes come out softer than asked; each extra
+   * pass makes them stiffer, at the cost of the bending passes only. Default
+   * {@link DEFAULT_BEND_ITERATIONS}.
+   */
+  readonly bendIterations?: number;
 }
+
+/** Default bending passes per substep. */
+export const DEFAULT_BEND_ITERATIONS = 1;
 
 /** Default target substep: 1/600 s, ten substeps per frame at 60 Hz. */
 export const DEFAULT_SUBSTEP_DT = 1 / 600;

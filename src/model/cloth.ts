@@ -1,6 +1,9 @@
 import { DEFAULT_MATERIAL, type ClothSpec, type Material } from '../types';
 import { buildAttachments, NO_ANCHOR, type Attachments } from './attachments';
 import { buildBendingStencils } from './bending';
+
+/** Smallest bending multiplier a hinge gets, so `bendScale` 0 keeps its compliance finite. */
+const MIN_BEND_SCALE = 1e-9;
 import { colorConstraints } from './coloring';
 import { buildStretchRest } from './stretch';
 
@@ -193,12 +196,35 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
   };
 
   // Bending: one constraint per interior edge.
-  const stencils = buildBendingStencils(positions, triangles, spec.restBending ?? 'flat');
+  const restBending = spec.restBending ?? 'flat';
+  if (restBending instanceof Uint8Array && restBending.length !== vertexCount) {
+    throw new Error('[veil] restBending: a mask needs one entry per vertex');
+  }
+  const bendScale = spec.bendScale;
+  if (bendScale) {
+    if (bendScale.length !== vertexCount) {
+      throw new Error('[veil] bendScale needs one entry per vertex');
+    }
+    for (let v = 0; v < vertexCount; v++) {
+      if (!(bendScale[v] >= 0) || !Number.isFinite(bendScale[v])) {
+        throw new Error(`[veil] bendScale[${v}] must be zero or positive`);
+      }
+    }
+  }
+  const stencils = buildBendingStencils(positions, triangles, restBending);
   const bendRest = new Float32Array(4 * stencils.count);
   const bendCompliance = new Float32Array(4 * stencils.count);
   for (let s = 0; s < stencils.count; s++) {
     bendRest[4 * s] = stencils.restAngle[s];
-    bendCompliance[4 * s] = material.bendCompliance / stencils.weight[s];
+    // Stiffness × scale is compliance ÷ scale. A scale of 0 (a free hinge) is floored so the
+    // compliance stays finite: shaders can't be trusted with infinities.
+    const scale = bendScale
+      ? Math.max(
+          MIN_BEND_SCALE,
+          (bendScale[stencils.indices[4 * s]] + bendScale[stencils.indices[4 * s + 1]]) / 2,
+        )
+      : 1;
+    bendCompliance[4 * s] = material.bendCompliance / stencils.weight[s] / scale;
     bendCompliance[4 * s + 1] = material.internalDamping;
   }
   const bendColors = colorConstraints(stencils.indices, 4, movable, vertexCount);
