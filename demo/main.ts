@@ -309,11 +309,12 @@ async function main(): Promise<void> {
       windowFrames = 0;
       if (window.veil) {
         window.veil.fps = fps;
-        const { substeps, dispatches, encodeMs } = world.stats;
+        const { substeps, dispatches, encodeMs, gpuMs } = world.stats;
         const r = current?.scene.cloth;
         overlay.textContent = [
           `fps         ${fps.toFixed(0)}`,
           `encode      ${encodeMs.toFixed(2)} ms`,
+          `gpu         ${gpuMs === null ? 'n/a' : `${gpuMs.toFixed(2)} ms`}`,
           `substeps    ${substeps}`,
           `dispatches  ${dispatches}`,
           `vertices    ${r ? r.positions.length / 3 : 0}`,

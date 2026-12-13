@@ -16,4 +16,13 @@ test('GPU frame cost: colors against one dispatch per kind', async ({ page }) =>
   // A 40 × 40 cloth must leave most of a 60 Hz frame for rendering, with self-collision too.
   expect(rows.find((r) => r.cells === 40)!.coloredMs).toBeLessThan(8);
   expect(rows.find((r) => r.cells === 40)!.selfMs).toBeLessThan(8);
+  // Timestamp queries (Chrome offers them on Apple GPUs): measured, and of the clock's order. A pass
+  // can last longer than the frame's share of the clock, as frames overlap on the GPU (measured 2.2
+  // against 1.6 ms at 441 vertices), so this is no tighter.
+  for (const r of rows) {
+    expect(r.coloredGpuMs).not.toBeNull();
+    expect(r.coloredGpuMs!).toBeGreaterThan(0);
+    expect(r.coloredGpuMs!).toBeLessThan(3 * r.coloredMs);
+    expect(r.selfGpuMs!).toBeLessThan(3 * r.selfMs);
+  }
 });

@@ -50,6 +50,13 @@ export interface Timing {
   readonly selfDispatches: number;
   /** GPU milliseconds per frame with self-collision. */
   readonly selfMs: number;
+  /**
+   * The compute pass's own GPU time per frame from timestamp queries, color by color without and
+   * with self-collision (`FrameStats.gpuMs`), or null where the device has no timestamp queries.
+   */
+  readonly coloredGpuMs: number | null;
+  /** As {@link Timing.coloredGpuMs}, with self-collision. */
+  readonly selfGpuMs: number | null;
   /** Dispatches per frame with one dispatch per constraint kind (Jacobi's; no self-collision). */
   readonly mergedDispatches: number;
   /** GPU milliseconds per frame with one dispatch per kind: the floor a Jacobi solver could reach. */
@@ -107,7 +114,11 @@ async function device(): Promise<GPUDevice> {
   if (!('gpu' in navigator)) throw new Error('no WebGPU in this browser');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('no WebGPU adapter');
-  return adapter.requestDevice();
+  // Timestamp queries, where offered, so the timing test can read the GPU's own time too.
+  const timestamps: GPUFeatureName[] = adapter.features.has('timestamp-query')
+    ? ['timestamp-query']
+    : [];
+  return adapter.requestDevice({ requiredFeatures: timestamps });
 }
 
 /** A square cloth `cells` × `cells`, 1 m wide, hanging from its top edge. */
@@ -123,19 +134,25 @@ async function timeFrames(
   dev: GPUDevice,
   spec: ClothSpec,
   frames: number,
-): Promise<{ ms: number; dispatches: number }> {
+): Promise<{ ms: number; dispatches: number; gpuMs: number | null }> {
   const world = await createWorld({ device: dev });
   world.addCloth(spec);
   world.setWind({ velocity: [0, 0, 3], gustiness: 0.5 });
   for (let f = 0; f < 30; f++) world.step(1 / 60);
   await dev.queue.onSubmittedWorkDone();
   const started = performance.now();
-  for (let f = 0; f < frames; f++) world.step(1 / 60);
+  const gpu: number[] = [];
+  for (let f = 0; f < frames; f++) {
+    world.step(1 / 60);
+    const g = world.stats.gpuMs;
+    if (g !== null) gpu.push(g);
+  }
   await dev.queue.onSubmittedWorkDone();
   const ms = (performance.now() - started) / frames;
   const dispatches = world.stats.dispatches;
   world.dispose();
-  return { ms, dispatches };
+  const gpuMs = gpu.length > 0 ? gpu.reduce((a, b) => a + b, 0) / gpu.length : null;
+  return { ms, dispatches, gpuMs };
 }
 
 function meanY(p: Float32Array): number {
@@ -240,6 +257,8 @@ window.harness = {
           coloredMs: colored.ms,
           selfDispatches: self.dispatches,
           selfMs: self.ms,
+          coloredGpuMs: colored.gpuMs,
+          selfGpuMs: self.gpuMs,
           mergedDispatches: merged.dispatches,
           mergedMs: merged.ms,
         });

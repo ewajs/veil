@@ -3,6 +3,25 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## GPU time from timestamp queries (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+`FrameStats.gpuMs`, averaged over 240 frames (`e2e/timing.e2e.ts`), next to the clock's time per
+frame over the same frames:
+
+| Cloth     | Vertices | Clock, without / with self-collision (ms) | `gpuMs`, without / with (ms) |
+| --------- | -------: | ----------------------------------------: | ---------------------------: |
+| 20 × 20   |      441 |                               1.55 / 1.85 |                  2.16 / 1.97 |
+| 40 × 40   |    1,681 |                               1.72 / 2.33 |                  2.42 / 2.03 |
+| 80 × 80   |    6,561 |                               1.97 / 5.29 |                  1.70 / 5.18 |
+| 160 × 160 |   25,921 |                               3.44 / 40.2 |                  5.70 / 33.2 |
+
+The two agree in order but not in detail: at small sizes the pass lasts longer than the clock's
+share per frame, as consecutive frames overlap on the GPU, and Chrome rounds timestamps to 0.1 ms.
+Read `gpuMs` as how long the solver occupies the GPU in a frame, a live figure for the overlay
+(`gpu` under `?debug` in the demo), and the clock over many frames as the cost.
+
 ## Soft grab, a patch around the hand (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

@@ -98,6 +98,14 @@ about 300 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measure
 about 30 for self-collision (two searches of about 14 dispatches, at a few thousand triangles, and
 one `selfCollide` per substep).
 
+`world.stats` (`FrameStats`) gives the last frame's substeps, dispatches and CPU encoding time, and
+`gpuMs`: the compute pass's time on the GPU, from two timestamp queries written at its start and
+end (`timestampWrites`), resolved into a buffer and read back without waiting, a frame or two late.
+It needs the device's `timestamp-query` feature (three's WebGPU renderer requests every feature the
+adapter offers; `createWorld`'s caller otherwise asks for it) and is null without it. Chrome rounds
+timestamps to 0.1 ms. Frames can overlap on the GPU, so a pass's time can be longer than the time
+per frame a clock measures over many frames: on an M1 Pro, 2.2 against 1.6 ms at 441 vertices.
+
 The self-collision search needs no atomics either. Buckets aren't filled as lists (that would need
 atomic counters); the pairs are sorted so each bucket's triangles sit together, and `selfCells`
 writes each bucket's first index. It never clears the table: a reader trusts a start only if the
