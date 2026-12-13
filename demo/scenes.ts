@@ -120,15 +120,22 @@ export const SCENES: Record<SceneId, () => DemoScene> = {
         const a = j * around + i;
         const b = j * around + ((i + 1) % around);
         const [c, d] = [a + around, b + around];
-        if ((i + j) % 2) triangles.push(a, c, b, b, c, d);
-        else triangles.push(a, c, d, a, d, b);
+        // Counter-clockwise seen from outside: the front of each triangle is the skirt's outside.
+        if ((i + j) % 2) triangles.push(a, b, c, b, d, c);
+        else triangles.push(a, d, c, a, b, d);
       }
     }
     const pinned = Uint32Array.from({ length: 12 }, (_, i) => (i * around) / 12);
     return {
       id: 'skirt',
       label: 'Skirt in a breeze',
-      cloth: { positions, triangles: Uint32Array.from(triangles), pinned },
+      cloth: {
+        positions,
+        triangles: Uint32Array.from(triangles),
+        pinned,
+        // A closed garment: air reaching the inside has come through the other side.
+        material: { innerWind: 0.2 },
+      },
       colliders: [FLOOR],
       camera: { position: [1.1, 1.3, 1.4], target: [0, 1.15, 0] },
       wind: { speed: 1.2, direction: 0, gustiness: 0.5 },

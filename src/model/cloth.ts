@@ -116,7 +116,9 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
   }
   const vertexCount = positions.length / 3;
   const triangleCount = triangles.length / 3;
-  const material = { ...DEFAULT_MATERIAL, ...spec.material };
+  // Fields left out, or given as undefined, take the default.
+  const given = Object.entries(spec.material ?? {}).filter(([, value]) => value !== undefined);
+  const material: Required<Material> = { ...DEFAULT_MATERIAL, ...Object.fromEntries(given) };
   if (!(material.density > 0)) throw new Error('[veil] material.density must be positive');
 
   const mass = new Float64Array(vertexCount);
@@ -169,6 +171,9 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     'friction',
   ] as const) {
     if (!(material[key] >= 0)) throw new Error(`[veil] material.${key} must be zero or positive`);
+  }
+  if (!(material.innerWind >= 0 && material.innerWind <= 1)) {
+    throw new Error('[veil] material.innerWind must be between 0 and 1');
   }
   const movable = (v: number) => invMass[v] > 0;
 

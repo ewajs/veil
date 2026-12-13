@@ -82,6 +82,9 @@ slide over each other; cotton holds.
 - **Folds tighter than a triangle.** A crease sharper than the mesh can draw has its two sides
   closer than a triangle apart. The mesh can't tell such a fold from a flat patch, and it can
   cross. A finer mesh resolves tighter folds.
+  A free skirt whose inside is sheltered from the wind (see [Wind](./wind)) shows it in strong
+  gusts: nothing holds its front out, so the front crumples onto the back and its hem folds
+  under, with dozens of crossing edges at 3 m/s. In a breeze, or around a body, it doesn't.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
   than about 3.5 m/s can be missed.
 

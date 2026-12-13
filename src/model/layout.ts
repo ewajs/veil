@@ -59,7 +59,9 @@ export interface WorldLayout {
   readonly vertexTriangleStart: Uint32Array;
   /** See {@link WorldLayout.vertexTriangleStart}. */
   readonly vertexTriangles: Uint32Array;
-  /** `[drag, lift, 0, 0]` per cloth, from its material (at least one entry, for GPU binding). */
+  /**
+   * `[drag, lift, innerWind, 0]` per cloth, from its material (at least one entry, for GPU binding).
+   */
   readonly clothParams: Float32Array<ArrayBuffer>;
   /**
    * `[damping, thickness, friction, attachment distance]` per vertex, from its cloth's material and
@@ -140,7 +142,9 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
   const vertexParams = new Float32Array(4 * vertexCount);
   const vertexAnchor = new Uint32Array(Math.max(1, vertexCount)).fill(NO_ANCHOR);
   const clothParams = new Float32Array(4 * Math.max(1, models.length));
-  models.forEach((m, c) => clothParams.set([m.material.drag, m.material.lift], 4 * c));
+  models.forEach((m, c) =>
+    clothParams.set([m.material.drag, m.material.lift, m.material.innerWind], 4 * c),
+  );
   const triangles = new Uint32Array(4 * triangleCount);
   const vertexTriangleStart = new Uint32Array(vertexCount + 1);
   const vertexTriangles = new Uint32Array(3 * triangleCount);

@@ -59,7 +59,8 @@ const air: [number, number, number] = [0, 0, 0];
  *   lift = ½ ρ A U² c · C_lift · (n − c û)        (across the flow, magnitude ∝ c·sin)
  *
  * After Keckeisen et al. 2004. Each triangle is pushed on its own: nothing shelters the triangles
- * behind it.
+ * behind it, except that air striking a triangle's back (for a garment, its inside) is scaled by the
+ * cloth's `innerWind`.
  */
 export function aeroForces(
   state: CpuState,
@@ -101,13 +102,18 @@ export function aeroForces(
     const hy = uy / speed;
     const hz = uz / speed;
     let cos = nx * hx + ny * hy + nz * hz;
+    // Air flowing against the normal strikes the front; along it, the back, which catches only the
+    // cloth's inner share (a closed garment's inside is sheltered).
+    let share = 1;
     if (cos < 0) {
       nx = -nx;
       ny = -ny;
       nz = -nz;
       cos = -cos;
+    } else {
+      share = clothParams[4 * cloth + 2];
     }
-    const k = 0.5 * AIR_DENSITY * (doubleArea / 2) * speed * speed * cos;
+    const k = 0.5 * AIR_DENSITY * (doubleArea / 2) * speed * speed * cos * share;
     const drag = k * clothParams[4 * cloth];
     const lift = k * clothParams[4 * cloth + 1];
     force[4 * t] = drag * hx + lift * (nx - cos * hx);

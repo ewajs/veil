@@ -42,6 +42,24 @@ moment later, so the cloth is pushed in a wave along its length.
 
 <WindExplorer />
 
+## Closed garments: the inside is sheltered
+
+Because no triangle shelters another, a tube of fabric (a skirt, a sleeve, a slip) catches the wind
+twice: once on the front of the tube, where the wind really does strike, and again on the inside of
+its back, where in reality the front stands in the way and there is hardly any wind left. A skirt
+in a breeze then blows back like two sails, much further than it should.
+
+Veil can't know what's in front of what without simulating the air, but it can know which side of
+each triangle is the **inside**. A triangle has a front and a back, set by the order of its corners
+(counter-clockwise seen from the front, the same convention renderers use to tell outside from
+inside). When the wind strikes a triangle's back, Veil scales the force by the material's
+**`innerWind`**, from 0 to 1. At 1, the default, both sides catch the air alike, right for flags,
+sheets and curtains, which have no inside. For a garment whose triangles face outward, about 0.2
+says "the inside sees a fifth of the wind": the back half of a skirt still moves with the front, as
+it's pushed through the fabric and the waist, but no longer sails on its own.
+
+<ShelterExplorer />
+
 ## The precise version
 
 For a triangle of area $A$, unit normal $\mathbf{n}$, and relative wind $\mathbf{u}$ (air velocity
@@ -55,6 +73,10 @@ $$
 $$
 
 with air density $\rho = 1.225$ kg/m³ and the material's drag and lift coefficients $C_d$, $C_l$.
+Both forces are multiplied by the material's `innerWind` when the air strikes the triangle's back,
+that is when $\mathbf{n}_\text{front}\cdot\hat{\mathbf{u}} \ge 0$ before the flip, where
+$\mathbf{n}_\text{front} = (\mathbf{x}_1 - \mathbf{x}_0)\times(\mathbf{x}_2 - \mathbf{x}_0)$, normalized,
+is the normal of the counter-clockwise side.
 Drag is largest face-on ($c = 1$); lift, whose size goes as $c\sqrt{1 - c^2}$, is largest at 45°
 and zero both face-on and edge-on. Each corner gets a third.
 
@@ -77,6 +99,7 @@ where $\hat{\mathbf{s}}$ is horizontal and across the wind. The gust frequencies
 - `windAt` (`src/sim/wind.ts`) and its WGSL twin in `common.wgsl`.
 - `aeroForces` (`src/cpu/kernels.ts`) and `aero.wgsl`: one force per triangle.
 - `predict` and `predict.wgsl` gather each vertex's share before moving it.
-- `world.setWind({ velocity, gustiness })`; `Material.drag` and `Material.lift`.
+- `world.setWind({ velocity, gustiness })`; `Material.drag`, `Material.lift` and
+  `Material.innerWind`.
 
 :::

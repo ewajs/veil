@@ -91,6 +91,10 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   `wind − v`, so still air damps motion too. No air is simulated: a triangle doesn't shelter the ones
   behind it. Cloth's current breeze (a uniform acceleration added to gravity) sways and billows but
   never flaps: that's the gap this fixes.
+- **Sheltered insides** (Dec 13, 2026): with no air simulated, a tube catches wind on its front
+  and again on the inside of its back, so skirts sailed back twice as far. `material.innerWind`
+  (0–1, default 1) scales the force when the air strikes a triangle's back (counter-clockwise =
+  front); garments meshed facing outward use about 0.2. A per-triangle side test, no occlusion.
 - **Colliders are analytic shapes** (plane, sphere, capsule; up to 64 per world, 20 floats each in
   a uniform buffer, poses at both ends of the frame blended per substep). One `collide` pass per
   substep, one thread per vertex, after bending: push out to the cloth's `thickness`, then

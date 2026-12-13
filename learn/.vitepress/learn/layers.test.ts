@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../../../src/cpu/CpuWorld';
-import { LAYERS_WIND, smallSkirt, worstCrossings } from './layers';
+import { LAYERS_WIND, meanHemDrift, smallSkirt, worstCrossings } from './layers';
 
 describe('layers explorer model', () => {
   it('without self-collision the skirt passes through itself; with it, hardly', () => {
@@ -23,5 +23,15 @@ describe('layers explorer model', () => {
     // Measured 17 ms on an M1 Pro, 53 on CI: logged, not asserted (it depends on the machine).
     console.log(`[layers] ${ms.toFixed(1)} ms per frame`);
     expect(ms).toBeGreaterThan(0);
+  });
+
+  it('a skirt whose inside is sheltered blows back less', () => {
+    const open = meanHemDrift(1, 2);
+    const sheltered = meanHemDrift(0.2, 2);
+    console.log(
+      `[layers] hem drift: ${(open * 100).toFixed(1)} cm open, ${(sheltered * 100).toFixed(1)} cm sheltered`,
+    );
+    expect(open).toBeGreaterThan(0.02);
+    expect(sheltered).toBeLessThan(0.8 * open);
   });
 });

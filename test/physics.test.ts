@@ -15,6 +15,7 @@ import {
   mechanicalEnergy,
   run,
   single,
+  tube,
 } from './scenes';
 
 /** Rest height of the hem of {@link hangingSquare}. */
@@ -160,5 +161,63 @@ describe('wind', () => {
     run(world, 8);
     expect(meanSpeed(world.velocities(cloth))).toBeLessThan(0.04); // measured 0.013 m/s
     expect(Math.abs(hemZ(spec, world.positions(cloth)))).toBeLessThan(0.1);
+  });
+
+  describe('sheltered insides (innerWind)', () => {
+    /** A 20 cm skirt held at eight waist points, in a steady breeze along +x. */
+    function skirt(innerWind: number): ClothSpec {
+      const t = tube(0.1, 0.3, 24, 10, 1.3);
+      const pinned = Uint32Array.from({ length: 8 }, (_, i) => 3 * i);
+      return { ...t, pinned, material: { innerWind } };
+    }
+    /** Mean x of the hem ring after `seconds` in the breeze. */
+    function hemX(innerWind: number, seconds = 1.5): number {
+      const spec = skirt(innerWind);
+      const { world, cloth } = single(spec);
+      world.setWind({ velocity: [2, 0, 0] });
+      run(world, seconds);
+      const p = world.positions(cloth);
+      const ring = 24 * 10;
+      let sum = 0;
+      for (let i = 0; i < 24; i++) sum += p[3 * (ring + i)];
+      return sum / 24;
+    }
+
+    it("the tube's triangles face outwards", () => {
+      const { positions: p, triangles: t } = tube(0.1, 0.3, 24, 10, 1.3);
+      for (let f = 0; f < t.length / 3; f++) {
+        const [a, b, c] = [t[3 * f], t[3 * f + 1], t[3 * f + 2]];
+        const e1 = [0, 1, 2].map((k) => p[3 * b + k] - p[3 * a + k]);
+        const e2 = [0, 1, 2].map((k) => p[3 * c + k] - p[3 * a + k]);
+        const nx = e1[1] * e2[2] - e1[2] * e2[1];
+        const nz = e1[0] * e2[1] - e1[1] * e2[0];
+        expect(nx * p[3 * a] + nz * p[3 * a + 2]).toBeGreaterThan(0);
+      }
+    });
+
+    it('a skirt whose inside is sheltered blows back less', () => {
+      const open = hemX(1);
+      const sheltered = hemX(0.2);
+      // Measured: the hem goes 13.8 cm downwind two-sided, 9.5 cm at 0.2 (5.8 cm at 0).
+      expect(open).toBeGreaterThan(0.1);
+      expect(sheltered).toBeLessThan(0.8 * open);
+      expect(sheltered).toBeGreaterThan(0.02); // the outside still catches the wind
+    });
+
+    it('a flag is unchanged: it is all front and back, both open', () => {
+      const flag = (innerWind?: number) => {
+        const spec = { ...hangingSquare(12), material: { innerWind } };
+        const { world, cloth } = single(spec);
+        world.setWind({ velocity: [0, 0, 3] });
+        run(world, 0.5);
+        return world.positions(cloth);
+      };
+      expect(Array.from(flag(1))).toEqual(Array.from(flag(undefined)));
+    });
+
+    it('must be between 0 and 1', () => {
+      expect(() => single(skirt(1.5))).toThrow(/innerWind/);
+      expect(() => single(skirt(-0.1))).toThrow(/innerWind/);
+    });
   });
 });

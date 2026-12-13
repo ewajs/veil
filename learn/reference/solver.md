@@ -18,16 +18,16 @@ tests check that the two agree.
 
 ## A substep
 
-| #   | Kernel              | Threads            | Does                                                  |
-| --- | ------------------- | ------------------ | ----------------------------------------------------- |
-| 1   | `aero`              | one per triangle   | air force on the triangle (see [Wind](../guide/wind)) |
-| 2   | `predict`           | one per vertex     | save `prev`; gather air forces; integrate; move       |
-| 3   | `stretch` per color | one per triangle   | warp, weft and shear constraints, in that order       |
-| 4   | `bend` per color    | one per inner edge | dihedral angle constraint (`bendIterations` times)    |
-| 5   | `selfCollide`       | one per vertex     | correction against its candidate triangles            |
-| 6   | `collide`           | one per vertex     | self-collision correction, long-range attachment,     |
-|     |                     |                    | then colliders with friction                          |
-| 7   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
+| #   | Kernel              | Threads            | Does                                                                                     |
+| --- | ------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
+| 1   | `aero`              | one per triangle   | air force on the triangle, scaled by `innerWind` from behind (see [Wind](../guide/wind)) |
+| 2   | `predict`           | one per vertex     | save `prev`; gather air forces; integrate; move                                          |
+| 3   | `stretch` per color | one per triangle   | warp, weft and shear constraints, in that order                                          |
+| 4   | `bend` per color    | one per inner edge | dihedral angle constraint (`bendIterations` times)                                       |
+| 5   | `selfCollide`       | one per vertex     | correction against its candidate triangles                                               |
+| 6   | `collide`           | one per vertex     | self-collision correction, long-range attachment,                                        |
+|     |                     |                    | then colliders with friction                                                             |
+| 7   | `velocities`        | one per vertex     | velocity from the displacement, with damping                                             |
 
 ### Predict
 

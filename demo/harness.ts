@@ -7,6 +7,7 @@ import {
   createGrid,
   createWorld,
   type ClothSpec,
+  type Material,
   type Vec3,
   type WindSpec,
   type WorldOptions,
@@ -69,6 +70,8 @@ export interface CompareOptions {
   readonly selfCollision?: boolean;
   /** Count the edges that pass through the cloth at the end, on both worlds. */
   readonly crossings?: boolean;
+  /** Material fields laid over the scene's (see `ClothSpec.material`). */
+  readonly material?: Material;
 }
 
 /** What `window.harness` offers the e2e tests. */
@@ -143,12 +146,13 @@ window.harness = {
     id,
     frames,
     frameDt,
-    { world = {}, wind, drag, bendScale, selfCollision, crossings } = {},
+    { world = {}, wind, drag, bendScale, selfCollision, crossings, material } = {},
   ) {
     const scene = SCENES[id]();
     const spec: ClothSpec = {
       ...scene.cloth,
       selfCollision,
+      material: { ...scene.cloth.material, ...material },
       bendScale:
         bendScale === undefined
           ? undefined
