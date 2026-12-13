@@ -2,7 +2,15 @@
  * Browser test harness (`harness.html`): runs the same scene on the GPU world and the CPU reference
  * and reports how far apart they end up. The e2e tests call `window.harness`; there is no UI.
  */
-import { createCpuWorld, createWorld, type WorldOptions } from '../src';
+import {
+  createCpuWorld,
+  createGrid,
+  createWorld,
+  type ClothSpec,
+  type WindSpec,
+  type WorldOptions,
+} from '../src';
+import { EXPERIMENTS } from '../src/gpu/GpuWorld';
 import { SCENES, type SceneId } from './scenes';
 
 /** How far the GPU's positions are from the CPU reference's, meters. */
@@ -15,6 +23,26 @@ export interface Agreement {
   readonly cpuMeanY: number;
   /** Mean height of the cloth on the GPU. */
   readonly gpuMeanY: number;
+  /** Largest distance from the cloth's rest shape on the CPU (to tell "still" from "moved alike"). */
+  readonly cpuMoved: number;
+  /** GPU milliseconds per frame, measured over the run (submits awaited at the end). */
+  readonly gpuMsPerFrame: number;
+}
+
+/** Cost of one 60 Hz frame on the GPU for a square cloth of a given size. */
+export interface Timing {
+  /** Grid cells along each side. */
+  readonly cells: number;
+  /** Vertices in the cloth. */
+  readonly vertices: number;
+  /** Compute dispatches per frame, solving constraints color by color. */
+  readonly dispatches: number;
+  /** GPU milliseconds per frame, color by color (the real solver). */
+  readonly coloredMs: number;
+  /** Dispatches per frame with one dispatch per constraint kind (what Jacobi would need). */
+  readonly mergedDispatches: number;
+  /** GPU milliseconds per frame with one dispatch per kind: the floor a Jacobi solver could reach. */
+  readonly mergedMs: number;
 }
 
 /** What `window.harness` offers the e2e tests. */
@@ -25,7 +53,10 @@ export interface Harness {
     frames: number,
     frameDt: number,
     options?: WorldOptions,
+    wind?: WindSpec,
   ): Promise<Agreement>;
+  /** Times `frames` frames for square cloths of each size, colored and with one dispatch per kind. */
+  timing(sizes: readonly number[], frames: number): Promise<Timing[]>;
 }
 
 declare global {
@@ -42,6 +73,34 @@ async function device(): Promise<GPUDevice> {
   return adapter.requestDevice();
 }
 
+/** A square cloth `cells` × `cells`, 1 m wide, hanging from its top edge. */
+function square(cells: number): ClothSpec {
+  const g = createGrid({ width: 1, height: 1, columns: cells, rows: cells, center: [0, 1.5, 0] });
+  const top = cells * g.stride;
+  const pinned = Uint32Array.from({ length: g.stride }, (_, i) => top + i);
+  return { positions: g.positions, triangles: g.triangles, uvs: g.uvs, pinned };
+}
+
+/** GPU milliseconds per frame over `frames` frames, after a warm-up; and dispatches per frame. */
+async function timeFrames(
+  dev: GPUDevice,
+  spec: ClothSpec,
+  frames: number,
+): Promise<{ ms: number; dispatches: number }> {
+  const world = await createWorld({ device: dev });
+  world.addCloth(spec);
+  world.setWind({ velocity: [0, 0, 3], gustiness: 0.5 });
+  for (let f = 0; f < 30; f++) world.step(1 / 60);
+  await dev.queue.onSubmittedWorkDone();
+  const started = performance.now();
+  for (let f = 0; f < frames; f++) world.step(1 / 60);
+  await dev.queue.onSubmittedWorkDone();
+  const ms = (performance.now() - started) / frames;
+  const dispatches = world.stats.dispatches;
+  world.dispose();
+  return { ms, dispatches };
+}
+
 function meanY(p: Float32Array): number {
   let sum = 0;
   for (let v = 0; v < p.length / 3; v++) sum += p[3 * v + 1];
@@ -49,16 +108,23 @@ function meanY(p: Float32Array): number {
 }
 
 window.harness = {
-  async compare(id, frames, frameDt, options = {}) {
+  async compare(id, frames, frameDt, options = {}, wind) {
     const spec = SCENES[id]().cloth;
-    const gpu = await createWorld({ ...options, device: await device() });
+    const dev = await device();
+    const gpu = await createWorld({ ...options, device: dev });
     const cpu = createCpuWorld(options);
     const g = gpu.addCloth(spec);
     const c = cpu.addCloth(spec);
-    for (let f = 0; f < frames; f++) {
-      gpu.step(frameDt);
-      cpu.step(frameDt);
+    if (wind) {
+      gpu.setWind(wind);
+      cpu.setWind(wind);
     }
+    await dev.queue.onSubmittedWorkDone();
+    const started = performance.now();
+    for (let f = 0; f < frames; f++) gpu.step(frameDt);
+    await dev.queue.onSubmittedWorkDone();
+    const gpuMsPerFrame = (performance.now() - started) / frames;
+    for (let f = 0; f < frames; f++) cpu.step(frameDt);
     const a = await gpu.readPositions(g);
     const b = cpu.positions(c);
     let maxError = 0;
@@ -72,7 +138,40 @@ window.harness = {
       maxError = Math.max(maxError, d);
       sum += d;
     }
+    let cpuMoved = 0;
+    for (let i = 0; i < b.length; i++)
+      cpuMoved = Math.max(cpuMoved, Math.abs(b[i] - spec.positions[i]));
     gpu.dispose();
-    return { maxError, meanError: sum / (a.length / 3), cpuMeanY: meanY(b), gpuMeanY: meanY(a) };
+    return {
+      maxError,
+      meanError: sum / (a.length / 3),
+      cpuMeanY: meanY(b),
+      gpuMeanY: meanY(a),
+      cpuMoved,
+      gpuMsPerFrame,
+    };
+  },
+  async timing(sizes, frames) {
+    const dev = await device();
+    const out: Timing[] = [];
+    for (const cells of sizes) {
+      const spec = square(cells);
+      const colored = await timeFrames(dev, spec, frames);
+      EXPERIMENTS.oneDispatchPerKind = true;
+      try {
+        const merged = await timeFrames(dev, spec, frames);
+        out.push({
+          cells,
+          vertices: spec.positions.length / 3,
+          dispatches: colored.dispatches,
+          coloredMs: colored.ms,
+          mergedDispatches: merged.dispatches,
+          mergedMs: merged.ms,
+        });
+      } finally {
+        EXPERIMENTS.oneDispatchPerKind = false;
+      }
+    }
+    return out;
   },
 };

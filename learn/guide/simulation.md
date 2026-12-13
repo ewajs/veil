@@ -45,9 +45,10 @@ of cloth simulation lives, and most of this guide is about it.
 
 ## In Veil today
 
-Right now Veil only does the first two: every vertex falls freely under gravity, and pinned vertices
-stay put. In the demo, the cloth falls apart into a cloud of points, as if every thread had been
-cut. The next milestone adds the threads.
+Veil does all three except collisions: gravity and wind push the vertices, and the fabric resists
+stretching, shearing and bending, with stiffnesses you can look up for a real fabric. Pinned
+vertices stay put. The next chapters explain each piece; collisions with bodies and the floor come
+next.
 
 ::: details Where this lives in the code
 

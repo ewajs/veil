@@ -1,7 +1,13 @@
 import DefaultTheme from 'vitepress/theme';
 import type { Theme } from 'vitepress';
 import LinePlot from './LinePlot.vue';
+import BendingExplorer from './explorers/BendingExplorer.vue';
+import ChainExplorer from './explorers/ChainExplorer.vue';
+import ColoringExplorer from './explorers/ColoringExplorer.vue';
+import EnergyExplorer from './explorers/EnergyExplorer.vue';
+import GrainExplorer from './explorers/GrainExplorer.vue';
 import TimeSteps from './explorers/TimeSteps.vue';
+import WindExplorer from './explorers/WindExplorer.vue';
 import './learn.css';
 
 /**
@@ -13,6 +19,12 @@ const theme: Theme = {
   enhanceApp({ app }) {
     app.component('LinePlot', LinePlot);
     app.component('TimeSteps', TimeSteps);
+    app.component('ChainExplorer', ChainExplorer);
+    app.component('GrainExplorer', GrainExplorer);
+    app.component('BendingExplorer', BendingExplorer);
+    app.component('EnergyExplorer', EnergyExplorer);
+    app.component('WindExplorer', WindExplorer);
+    app.component('ColoringExplorer', ColoringExplorer);
   },
 };
 export default theme;

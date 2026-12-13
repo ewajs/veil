@@ -10,7 +10,11 @@ function expectRelative(actual: number, expected: number, tolerance = 1e-3): voi
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance * Math.abs(expected));
 }
 
-const grid = createGrid({ width: 1, height: 1, columns: 4, rows: 4 });
+/** A small cloth with no damping, so free fall follows the closed form. */
+const grid = {
+  ...createGrid({ width: 1, height: 1, columns: 4, rows: 4 }),
+  material: { damping: 0 },
+};
 
 describe('CpuWorld (free fall)', () => {
   it('falls as semi-implicit Euler predicts', () => {

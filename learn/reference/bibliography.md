@@ -1,0 +1,44 @@
+# Bibliography
+
+The papers behind Veil, what each contributes, and where it is used. Implementing from papers is
+fine under Veil's MIT license; no code was taken from any of them.
+
+## Solver
+
+- **Müller, Heidelberger, Hennix, Ratcliff (2007).** _Position Based Dynamics._ Journal of Visual
+  Communication and Image Representation 18(2). Constraints solved by moving positions; the frame of
+  everything else. [Guide, chapter 3](../guide/constraints).
+- **Macklin, Müller, Chentanez (2016).** _XPBD: Position-Based Simulation of Compliant Constrained
+  Dynamics._ Motion in Games. Compliance, so stiffness no longer depends on iterations; the
+  stiffness-proportional damping Veil uses. [Chapter 3](../guide/constraints),
+  [chapter 6](../guide/rest).
+- **Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke, Müller (2019).** _Small Steps in Physics
+  Simulation._ Symposium on Computer Animation. Many substeps with one iteration each beat few
+  substeps with many iterations. [Chapter 3](../guide/constraints).
+
+## Fabric
+
+- **Baraff, Witkin (1998).** _Large Steps in Cloth Simulation._ SIGGRAPH. The stretch and shear
+  conditions on each triangle's deformation in the warp/weft frame, which Veil turns into XPBD
+  constraints. [Chapter 4](../guide/fabric).
+- **Bridson, Marino, Fedkiw (2003).** _Simulation of Clothing with Folds and Wrinkles._ Symposium on
+  Computer Animation. The dihedral angle's robust gradients. [Chapter 5](../guide/bending).
+- **Grinspun, Hirani, Desbrun, Schröder (2003).** _Discrete Shells._ Symposium on Computer
+  Animation. The hinge weight that makes bending independent of the mesh. [Chapter 5](../guide/bending).
+- **Bergou, Wardetzky, Harmon, Zorin, Grinspun (2006).** _A Quadratic Bending Model for Inextensible
+  Surfaces._ Symposium on Geometry Processing. Isometric bending: the fallback if bending becomes a
+  bottleneck. Not used yet.
+
+## Air
+
+- **Keckeisen, Kimmerle, Thomaszewski, Wacker (2004).** _Modelling Effects of Wind Fields in Cloth
+  Animations._ Journal of WSCG. Drag and lift per triangle from the relative wind.
+  [Chapter 7](../guide/wind).
+
+## Fabric data
+
+- **Kawabata (1980).** _The Standardization and Analysis of Hand Evaluation._ The KES instruments
+  behind most published fabric bending and shear measurements, from which the typical values in
+  [Parameters](./parameters) are taken (orders of magnitude, not a specific fabric).
+- **Peirce (1930).** _The "Handle" of Cloth as a Measurable Quantity._ Journal of the Textile
+  Institute. The bending length test: a strip pushed over an edge until it bends down.

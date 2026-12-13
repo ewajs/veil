@@ -5,10 +5,21 @@ const guide = [
   { text: 'Start here', link: '/guide/' },
   { text: '1. What a cloth simulator does', link: '/guide/simulation' },
   { text: '2. Stepping through time', link: '/guide/time-steps' },
+  { text: '3. Keeping fabric together', link: '/guide/constraints' },
+  { text: '4. Woven fabric', link: '/guide/fabric' },
+  { text: '5. Bending', link: '/guide/bending' },
+  { text: '6. Coming to rest', link: '/guide/rest' },
+  { text: '7. Wind', link: '/guide/wind' },
+  { text: '8. Solving in parallel', link: '/guide/parallel' },
 ];
 
 /** Precise pages: the math, the GPU layout, every parameter. */
-const reference = [{ text: 'GPU data layout', link: '/reference/gpu' }];
+const reference = [
+  { text: 'Solver', link: '/reference/solver' },
+  { text: 'Parameters', link: '/reference/parameters' },
+  { text: 'GPU data layout', link: '/reference/gpu' },
+  { text: 'Bibliography', link: '/reference/bibliography' },
+];
 
 /**
  * The learning site: how Veil works, from zero, with interactive explorers that run the real CPU
@@ -33,7 +44,7 @@ export default defineConfig({
     siteTitle: 'Veil · Learn',
     nav: [
       { text: 'Guide', link: '/guide/' },
-      { text: 'Reference', link: '/reference/gpu' },
+      { text: 'Reference', link: '/reference/solver' },
       { text: 'Demo', link: '/../', target: '_self' },
       { text: 'API', link: '/../api/', target: '_self' },
     ],

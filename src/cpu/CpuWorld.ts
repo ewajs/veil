@@ -2,7 +2,15 @@ import type { ClothRange, WorldLayout } from '../model/layout';
 import type { SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
-import { predict, updateVelocities, vertexNormals, type CpuState } from './kernels';
+import {
+  aeroForces,
+  predict,
+  solveBend,
+  solveStretch,
+  updateVelocities,
+  vertexNormals,
+  type CpuState,
+} from './kernels';
 
 /**
  * The CPU reference solver: the same algorithm as the GPU world, in plain TypeScript, one item at a
@@ -12,6 +20,7 @@ import { predict, updateVelocities, vertexNormals, type CpuState } from './kerne
  * It is not meant to be fast: use {@link createWorld} for real time.
  */
 export class CpuWorld extends WorldCore {
+  #force = new Float32Array(0);
   #state: CpuState = {
     pos: new Float32Array(0),
     prev: new Float32Array(0),
@@ -69,6 +78,7 @@ export class CpuWorld extends WorldCore {
       state.vel.set(old.vel.subarray(...src), 4 * to.vertexStart);
     }
     this.#state = state;
+    this.#force = new Float32Array(4 * next.triangleCount);
   }
 
   /** @inheritDoc */
@@ -83,9 +93,29 @@ export class CpuWorld extends WorldCore {
   /** @inheritDoc */
   protected simulate(plan: SubstepPlan): void {
     for (let s = 0; s < plan.count; s++) {
-      const params = { dt: plan.dt, gravity: this.options.gravity, time: this.time + s * plan.dt };
-      predict(this.#state, params);
-      updateVelocities(this.#state, params);
+      const params = {
+        dt: plan.dt,
+        gravity: this.options.gravity,
+        time: this.time + s * plan.dt,
+        wind: this.wind.velocity,
+        gustiness: this.wind.gustiness,
+      };
+      const { stretch, bend, vertexParams } = this.layout;
+      aeroForces(this.#state, this.layout, params, this.#force);
+      predict(this.#state, this.layout, this.#force, params);
+      for (let c = 0; c + 1 < stretch.colorStart.length; c++) {
+        solveStretch(
+          this.#state,
+          stretch,
+          stretch.colorStart[c],
+          stretch.colorStart[c + 1],
+          params,
+        );
+      }
+      for (let c = 0; c + 1 < bend.colorStart.length; c++) {
+        solveBend(this.#state, bend, bend.colorStart[c], bend.colorStart[c + 1], params);
+      }
+      updateVelocities(this.#state, vertexParams, params);
     }
   }
 

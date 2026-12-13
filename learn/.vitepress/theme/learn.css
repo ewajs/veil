@@ -58,3 +58,20 @@
   font-size: 13px;
   color: var(--vp-c-text-2);
 }
+
+.explorer-button {
+  padding: 3px 12px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  font-size: 13px;
+}
+.explorer-button:hover {
+  border-color: var(--vp-c-brand-1);
+}
+.explorer select {
+  padding: 2px 6px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+}

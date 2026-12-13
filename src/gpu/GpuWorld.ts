@@ -28,6 +28,22 @@ export interface ClothOutput {
   readonly vertexCount: number;
 }
 
+/**
+ * Switches for measurements in the browser harness, not part of the public API. With
+ * `oneDispatchPerKind`, every stretch constraint is solved in a single dispatch, and every bend
+ * constraint in another, instead of one dispatch per color: neighbors then race and the result is
+ * wrong, but the timing shows the most that a solver needing fewer dispatches (Jacobi) could save.
+ */
+export const EXPERIMENTS = { oneDispatchPerKind: false };
+
+/** Size of `Range` in `common.wgsl`, bytes. */
+const RANGE_SIZE = 16;
+
+/** `data`, or 16 zero bytes if it is empty (WebGPU bindings can't be empty). */
+function nonEmpty<T extends Float32Array | Uint32Array>(data: T): T | Uint32Array {
+  return data.length > 0 ? data : new Uint32Array(4);
+}
+
 /** What the last {@link GpuWorld.step} did, for diagnostics. */
 export interface FrameStats {
   /** Substeps run. */
@@ -47,6 +63,17 @@ interface Buffers {
   readonly vertexTriangles: GPUBuffer;
   readonly outPositions: GPUBuffer;
   readonly outNormals: GPUBuffer;
+  readonly force: GPUBuffer;
+  readonly vertexParams: GPUBuffer;
+  readonly clothParams: GPUBuffer;
+  readonly stretchIndices: GPUBuffer;
+  readonly stretchRest: GPUBuffer;
+  readonly stretchCompliance: GPUBuffer;
+  readonly bendIndices: GPUBuffer;
+  readonly bendRest: GPUBuffer;
+  readonly bendCompliance: GPUBuffer;
+  /** One `Range` per color run, stretch colors first, then bending. */
+  readonly ranges: GPUBuffer;
 }
 
 interface Readback {
@@ -217,7 +244,7 @@ export class GpuWorld extends WorldCore {
   /** @inheritDoc */
   protected simulate(plan: SubstepPlan): void {
     const started = performance.now();
-    const { vertexCount, triangleCount } = this.layout;
+    const { vertexCount, triangleCount, stretch, bend } = this.layout;
     for (let s = 0; s < plan.count; s++) {
       writeParams(this.#paramsData, s * this.#paramsStride, {
         gravity: this.options.gravity,
@@ -225,6 +252,8 @@ export class GpuWorld extends WorldCore {
         vertexCount,
         triangleCount,
         time: this.time + s * plan.dt,
+        wind: this.wind.velocity,
+        gustiness: this.wind.gustiness,
       });
     }
     this.#device.queue.writeBuffer(
@@ -235,22 +264,42 @@ export class GpuWorld extends WorldCore {
       plan.count * this.#paramsStride,
     );
 
-    const vertexGroups = Math.ceil(vertexCount / WORKGROUP_SIZE);
+    const groups = (n: number) => Math.ceil(n / WORKGROUP_SIZE);
     let dispatches = 0;
     const encoder = this.#device.createCommandEncoder({ label: 'veil.step' });
     const pass = encoder.beginComputePass({ label: 'veil.substeps' });
-    const run = (name: KernelName, offset: number, groups: number) => {
+    const run = (name: KernelName, offsets: number[], count: number) => {
+      if (count === 0) return;
       pass.setPipeline(this.#kernels[name].pipeline);
-      pass.setBindGroup(0, this.#bindGroups[name], [offset]);
-      pass.dispatchWorkgroups(groups);
+      pass.setBindGroup(0, this.#bindGroups[name], offsets);
+      pass.dispatchWorkgroups(groups(count));
       dispatches++;
     };
+    const stretchColors = stretch.colorStart.length - 1;
+    const bendColors = bend.colorStart.length - 1;
+    const stride = this.#paramsStride;
     for (let s = 0; s < plan.count; s++) {
-      const offset = s * this.#paramsStride;
-      run('predict', offset, vertexGroups);
-      run('velocities', offset, vertexGroups);
+      const offset = s * stride;
+      run('aero', [offset], triangleCount);
+      run('predict', [offset], vertexCount);
+      if (EXPERIMENTS.oneDispatchPerKind) {
+        // The two whole-set ranges sit after the color runs (see #rangesData).
+        run('stretch', [offset, (stretchColors + bendColors) * stride], stretch.count);
+        run('bend', [offset, (stretchColors + bendColors + 1) * stride], bend.count);
+        run('velocities', [offset], vertexCount);
+        continue;
+      }
+      for (let c = 0; c < stretchColors; c++) {
+        const count = stretch.colorStart[c + 1] - stretch.colorStart[c];
+        run('stretch', [offset, c * this.#paramsStride], count);
+      }
+      for (let c = 0; c < bendColors; c++) {
+        const count = bend.colorStart[c + 1] - bend.colorStart[c];
+        run('bend', [offset, (stretchColors + c) * this.#paramsStride], count);
+      }
+      run('velocities', [offset], vertexCount);
     }
-    run('output', 0, vertexGroups);
+    run('output', [0], vertexCount);
     pass.end();
     this.#device.queue.submit([encoder.finish()]);
     this.#stats = { substeps: plan.count, dispatches, encodeMs: performance.now() - started };
@@ -300,24 +349,72 @@ export class GpuWorld extends WorldCore {
       vertexTriangles: make('vertexTriangles', layout.vertexTriangles, storage),
       outPositions: make('outPositions', 12 * layout.vertexCount, OUTPUT_USAGE),
       outNormals: make('outNormals', 12 * layout.vertexCount, OUTPUT_USAGE),
+      force: make('force', 16 * layout.triangleCount, GPUBufferUsage.STORAGE),
+      vertexParams: make('vertexParams', layout.vertexParams, storage),
+      clothParams: make('clothParams', layout.clothParams, storage),
+      stretchIndices: make('stretchIndices', nonEmpty(layout.stretch.indices), storage),
+      stretchRest: make('stretchRest', nonEmpty(layout.stretch.rest), storage),
+      stretchCompliance: make('stretchCompliance', nonEmpty(layout.stretch.compliance), storage),
+      bendIndices: make('bendIndices', nonEmpty(layout.bend.indices), storage),
+      bendRest: make('bendRest', nonEmpty(layout.bend.rest), storage),
+      bendCompliance: make('bendCompliance', nonEmpty(layout.bend.compliance), storage),
+      ranges: make('ranges', this.#rangesData(layout), GPUBufferUsage.UNIFORM),
     };
+  }
+
+  /**
+   * One `Range { start, count }` per color run, `#paramsStride` bytes apart (dynamic offsets): the
+   * stretch colors, the bend colors, then the whole stretch set and the whole bend set (for
+   * {@link EXPERIMENTS}).
+   */
+  #rangesData(layout: WorldLayout): Uint32Array {
+    const runs: [number, number][] = [];
+    for (const set of [layout.stretch, layout.bend]) {
+      for (let c = 0; c + 1 < set.colorStart.length; c++) {
+        runs.push([set.colorStart[c], set.colorStart[c + 1] - set.colorStart[c]]);
+      }
+    }
+    runs.push([0, layout.stretch.count], [0, layout.bend.count]);
+    const stride = this.#paramsStride / 4;
+    const data = new Uint32Array(Math.max(1, runs.length) * stride);
+    runs.forEach(([start, count], i) => data.set([start, count], i * stride));
+    return data;
   }
 
   #makeBindGroups(): void {
     const b = this.#buffers!;
     const params: GPUBufferBinding = { buffer: this.#params, size: PARAMS_SIZE };
-    const group = (name: KernelName, buffers: GPUBuffer[]) =>
-      this.#device.createBindGroup({
+    const range: GPUBufferBinding = { buffer: b.ranges, size: RANGE_SIZE };
+    const group = (name: KernelName, buffers: GPUBuffer[]) => {
+      const uniforms = name === 'stretch' || name === 'bend' ? [params, range] : [params];
+      return this.#device.createBindGroup({
         label: `veil.${name}`,
         layout: this.#kernels[name].layout,
         entries: [
-          { binding: 0, resource: params },
-          ...buffers.map((buffer, i) => ({ binding: i + 1, resource: { buffer } })),
+          ...uniforms.map((resource, binding) => ({ binding, resource })),
+          ...buffers.map((buffer, i) => ({ binding: uniforms.length + i, resource: { buffer } })),
         ],
       });
+    };
     this.#bindGroups = {
-      predict: group('predict', [b.pos, b.prev, b.vel]),
-      velocities: group('velocities', [b.pos, b.prev, b.vel]),
+      aero: group('aero', [b.pos, b.vel, b.triangles, b.clothParams, b.force]),
+      predict: group('predict', [
+        b.pos,
+        b.prev,
+        b.vel,
+        b.vertexTriangleStart,
+        b.vertexTriangles,
+        b.force,
+      ]),
+      stretch: group('stretch', [
+        b.pos,
+        b.prev,
+        b.stretchIndices,
+        b.stretchRest,
+        b.stretchCompliance,
+      ]),
+      bend: group('bend', [b.pos, b.prev, b.bendIndices, b.bendRest, b.bendCompliance]),
+      velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [
         b.pos,
         b.triangles,

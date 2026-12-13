@@ -3,7 +3,11 @@
  * in a loop, what its shader does in one GPU thread per item, in the same order of passes, so the CPU
  * reference and the GPU agree up to floating-point rounding. Keep each pair in step.
  */
-import type { Vec3 } from '../types';
+import type { MergedConstraints, WorldLayout } from '../model/layout';
+import { dihedralAngle } from '../sim/bend';
+import { stretchConstraint, StretchKind } from '../sim/stretch';
+import { windAt } from '../sim/wind';
+import { AIR_DENSITY, type Vec3 } from '../types';
 
 /** The simulation state of every vertex of a world, four floats per vertex. */
 export interface CpuState {
@@ -23,25 +27,117 @@ export interface SubstepParams {
   readonly gravity: Vec3;
   /** Simulated time at the start of the substep, seconds. */
   readonly time: number;
+  /** Mean wind velocity, m/s. */
+  readonly wind: Vec3;
+  /** Wind gustiness, 0 to 1. */
+  readonly gustiness: number;
+}
+
+const air: [number, number, number] = [0, 0, 0];
+
+/**
+ * Aerodynamics (`aero.wgsl`), one triangle at a time: the force moving air puts on it, written to
+ * `force` (`[fx, fy, fz, 0]` per triangle, newtons). With `u` the air's velocity relative to the
+ * triangle (the wind at its center minus the triangle's mean velocity), `U = |u|`, `û = u / U`, `A`
+ * its area and `n` its unit normal turned to face downwind (so either side catches the wind), and
+ * `c = n · û`:
+ *
+ *   drag = ½ ρ A U² c · C_drag · û                (along the flow)
+ *   lift = ½ ρ A U² c · C_lift · (n − c û)        (across the flow, magnitude ∝ c·sin)
+ *
+ * After Keckeisen et al. 2004. Each triangle is pushed on its own: nothing shelters the triangles
+ * behind it.
+ */
+export function aeroForces(
+  state: CpuState,
+  layout: WorldLayout,
+  p: SubstepParams,
+  force: Float32Array,
+): void {
+  const { pos, vel } = state;
+  const { triangles, clothParams } = layout;
+  for (let t = 0; t < layout.triangleCount; t++) {
+    const a = 4 * triangles[4 * t];
+    const b = 4 * triangles[4 * t + 1];
+    const c = 4 * triangles[4 * t + 2];
+    const cloth = triangles[4 * t + 3];
+    const cx = (pos[a] + pos[b] + pos[c]) / 3;
+    const cy = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3;
+    const cz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3;
+    windAt(p.wind, p.gustiness, cx, cy, cz, p.time, air);
+    const ux = air[0] - (vel[a] + vel[b] + vel[c]) / 3;
+    const uy = air[1] - (vel[a + 1] + vel[b + 1] + vel[c + 1]) / 3;
+    const uz = air[2] - (vel[a + 2] + vel[b + 2] + vel[c + 2]) / 3;
+    const e1x = pos[b] - pos[a];
+    const e1y = pos[b + 1] - pos[a + 1];
+    const e1z = pos[b + 2] - pos[a + 2];
+    const e2x = pos[c] - pos[a];
+    const e2y = pos[c + 1] - pos[a + 1];
+    const e2z = pos[c + 2] - pos[a + 2];
+    let nx = e1y * e2z - e1z * e2y;
+    let ny = e1z * e2x - e1x * e2z;
+    let nz = e1x * e2y - e1y * e2x;
+    const doubleArea = Math.hypot(nx, ny, nz);
+    const speed = Math.hypot(ux, uy, uz);
+    force[4 * t] = force[4 * t + 1] = force[4 * t + 2] = force[4 * t + 3] = 0;
+    if (!(doubleArea > 0) || !(speed > 1e-9)) continue;
+    nx /= doubleArea;
+    ny /= doubleArea;
+    nz /= doubleArea;
+    const hx = ux / speed;
+    const hy = uy / speed;
+    const hz = uz / speed;
+    let cos = nx * hx + ny * hy + nz * hz;
+    if (cos < 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+      cos = -cos;
+    }
+    const k = 0.5 * AIR_DENSITY * (doubleArea / 2) * speed * speed * cos;
+    const drag = k * clothParams[4 * cloth];
+    const lift = k * clothParams[4 * cloth + 1];
+    force[4 * t] = drag * hx + lift * (nx - cos * hx);
+    force[4 * t + 1] = drag * hy + lift * (ny - cos * hy);
+    force[4 * t + 2] = drag * hz + lift * (nz - cos * hz);
+  }
 }
 
 /**
- * Predict (`predict.wgsl`): remember where each vertex was, add gravity to its velocity and move it
- * freely for one substep. Constraints correct these guesses afterwards. Pinned vertices (inverse
- * mass 0) stay put.
+ * Predict (`predict.wgsl`): remember where each vertex was, add gravity and its share of the air
+ * forces (from {@link aeroForces}) to its velocity, and move it freely for one substep. Constraints
+ * correct these guesses afterwards. Pinned vertices (inverse mass 0) stay put.
  */
-export function predict(state: CpuState, p: SubstepParams): void {
+export function predict(
+  state: CpuState,
+  layout: WorldLayout,
+  force: Float32Array,
+  p: SubstepParams,
+): void {
   const { pos, prev, vel } = state;
+  const { vertexTriangleStart, vertexTriangles } = layout;
   const n = pos.length / 4;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
     prev[o] = pos[o];
     prev[o + 1] = pos[o + 1];
     prev[o + 2] = pos[o + 2];
-    if (pos[o + 3] <= 0) continue;
-    vel[o] += p.dt * p.gravity[0];
-    vel[o + 1] += p.dt * p.gravity[1];
-    vel[o + 2] += p.dt * p.gravity[2];
+    const w = pos[o + 3];
+    if (w <= 0) continue;
+    // Each triangle's air force is shared equally by its three corners.
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    for (let k = vertexTriangleStart[i]; k < vertexTriangleStart[i + 1]; k++) {
+      const t = vertexTriangles[k];
+      fx += force[4 * t];
+      fy += force[4 * t + 1];
+      fz += force[4 * t + 2];
+    }
+    const s = w / 3;
+    vel[o] += p.dt * (p.gravity[0] + s * fx);
+    vel[o + 1] += p.dt * (p.gravity[1] + s * fy);
+    vel[o + 2] += p.dt * (p.gravity[2] + s * fz);
     pos[o] += p.dt * vel[o];
     pos[o + 1] += p.dt * vel[o + 1];
     pos[o + 2] += p.dt * vel[o + 2];
@@ -52,19 +148,148 @@ export function predict(state: CpuState, p: SubstepParams): void {
  * Velocities (`velocities.wgsl`): each vertex's new velocity is how far it actually moved this
  * substep, after the constraints, divided by the substep's duration. Pinned vertices keep zero.
  */
-export function updateVelocities(state: CpuState, p: SubstepParams): void {
+export function updateVelocities(
+  state: CpuState,
+  vertexParams: Float32Array,
+  p: SubstepParams,
+): void {
   const { pos, prev, vel } = state;
   const n = pos.length / 4;
-  const inv = 1 / p.dt;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
     if (pos[o + 3] <= 0) {
       vel[o] = vel[o + 1] = vel[o + 2] = 0;
       continue;
     }
-    vel[o] = (pos[o] - prev[o]) * inv;
-    vel[o + 1] = (pos[o + 1] - prev[o + 1]) * inv;
-    vel[o + 2] = (pos[o + 2] - prev[o + 2]) * inv;
+    // Plain damping, implicit so it can never overshoot: v ← v / (1 + damping · h).
+    const keep = 1 / (p.dt * (1 + vertexParams[o] * p.dt));
+    vel[o] = (pos[o] - prev[o]) * keep;
+    vel[o + 1] = (pos[o + 1] - prev[o + 1]) * keep;
+    vel[o + 2] = (pos[o + 2] - prev[o + 2]) * keep;
+  }
+}
+
+/**
+ * One XPBD constraint projection (Macklin et al. 2016, with their damping term), shared by every
+ * constraint kind. With one iteration per substep the Lagrange multiplier starts at zero, so:
+ *
+ *   Δλ = (−C − γ ∇C·(x − x_prev)) / ((1 + γ) Σ wᵢ|∇Cᵢ|² + α̃),   xᵢ += wᵢ ∇Cᵢ Δλ
+ *
+ * with α̃ = compliance / h² and γ = internalDamping / h.
+ *
+ * @param verts World vertex index of each of the `n` vertices.
+ * @param grad Gradient of C, three floats per vertex.
+ */
+function project(
+  state: CpuState,
+  verts: ArrayLike<number>,
+  n: number,
+  grad: ArrayLike<number>,
+  C: number,
+  compliance: number,
+  internalDamping: number,
+  h: number,
+): void {
+  const { pos, prev } = state;
+  const alpha = compliance / (h * h);
+  const gamma = internalDamping / h;
+  let weighted = 0;
+  let drift = 0;
+  for (let k = 0; k < n; k++) {
+    const o = 4 * verts[k];
+    const w = pos[o + 3];
+    const gx = grad[3 * k];
+    const gy = grad[3 * k + 1];
+    const gz = grad[3 * k + 2];
+    weighted += w * (gx * gx + gy * gy + gz * gz);
+    drift +=
+      gx * (pos[o] - prev[o]) + gy * (pos[o + 1] - prev[o + 1]) + gz * (pos[o + 2] - prev[o + 2]);
+  }
+  const denom = (1 + gamma) * weighted + alpha;
+  if (!(denom > 1e-20)) return;
+  const dl = (-C - gamma * drift) / denom;
+  for (let k = 0; k < n; k++) {
+    const o = 4 * verts[k];
+    const s = pos[o + 3] * dl;
+    pos[o] += s * grad[3 * k];
+    pos[o + 1] += s * grad[3 * k + 1];
+    pos[o + 2] += s * grad[3 * k + 2];
+  }
+}
+
+const stretchGrad = new Float64Array(9);
+const stretchVerts = new Uint32Array(3);
+
+/**
+ * Stretch (`stretch.wgsl`), constraints `start .. end` (one color): for each triangle, three
+ * constraints in turn on its deformed warp and weft directions `fw = a·e1 + c·e2`,
+ * `ff = b·e1 + d·e2` (Baraff and Witkin 1998, as XPBD constraints):
+ *
+ * - warp: `C = |fw| − 1`;
+ * - weft: `C = |ff| − 1`;
+ * - shear: `C = fw · ff`.
+ */
+export function solveStretch(
+  state: CpuState,
+  c: MergedConstraints,
+  start: number,
+  end: number,
+  p: SubstepParams,
+): void {
+  for (let n = start; n < end; n++) {
+    stretchVerts[0] = c.indices[4 * n];
+    stretchVerts[1] = c.indices[4 * n + 1];
+    stretchVerts[2] = c.indices[4 * n + 2];
+    const [a, b, cc, d] = c.rest.subarray(4 * n, 4 * n + 4);
+    for (const kind of [StretchKind.Warp, StretchKind.Weft, StretchKind.Shear]) {
+      const C = stretchConstraint(
+        state.pos,
+        4,
+        stretchVerts[0],
+        stretchVerts[1],
+        stretchVerts[2],
+        a,
+        b,
+        cc,
+        d,
+        kind,
+        stretchGrad,
+      );
+      if (Number.isNaN(C)) continue;
+      const compliance = c.compliance[4 * n + kind];
+      project(state, stretchVerts, 3, stretchGrad, C, compliance, c.compliance[4 * n + 3], p.dt);
+    }
+  }
+}
+
+const bendGrad = new Float64Array(12);
+const bendVerts = new Uint32Array(4);
+
+/**
+ * Bending (`bend.wgsl`), constraints `start .. end` (one color): for each hinge, `C = θ − θ₀`, the
+ * dihedral angle against its rest angle (gradient: Bridson et al. 2003; see `src/sim/bend.ts`).
+ */
+export function solveBend(
+  state: CpuState,
+  c: MergedConstraints,
+  start: number,
+  end: number,
+  p: SubstepParams,
+): void {
+  for (let n = start; n < end; n++) {
+    for (let k = 0; k < 4; k++) bendVerts[k] = c.indices[4 * n + k];
+    const theta = dihedralAngle(
+      state.pos,
+      4,
+      bendVerts[0],
+      bendVerts[1],
+      bendVerts[2],
+      bendVerts[3],
+      bendGrad,
+    );
+    if (Number.isNaN(theta)) continue;
+    const C = theta - c.rest[4 * n];
+    project(state, bendVerts, 4, bendGrad, C, c.compliance[4 * n], c.compliance[4 * n + 1], p.dt);
   }
 }
 

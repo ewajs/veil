@@ -1,4 +1,26 @@
 import { DEFAULT_MATERIAL, type ClothSpec, type Material } from '../types';
+import { buildBendingStencils } from './bending';
+import { colorConstraints } from './coloring';
+import { buildStretchRest } from './stretch';
+
+/**
+ * One kind of constraint of a cloth, ready to solve: reordered by color, with everything a solve
+ * needs per constraint precomputed.
+ */
+export interface ConstraintSet {
+  /** Number of constraints. */
+  readonly count: number;
+  /** Vertices per constraint (3 for stretch, 4 for bending). */
+  readonly arity: number;
+  /** `arity` local vertex indices per constraint, in color order. */
+  readonly indices: Uint32Array;
+  /** Four floats of rest data per constraint (meaning depends on the kind; see the kernels). */
+  readonly rest: Float32Array;
+  /** Four floats of compliance and damping per constraint (see the kernels). */
+  readonly compliance: Float32Array;
+  /** Color `c` is constraints `colorStart[c] .. colorStart[c + 1]`. */
+  readonly colorStart: Uint32Array;
+}
 
 /**
  * One cloth's simulation data, built once from its {@link ClothSpec} on the CPU. Both the CPU
@@ -26,6 +48,30 @@ export interface ClothModel {
   readonly vertexTriangles: Uint32Array;
   /** The material with every default filled in. */
   readonly material: Required<Material>;
+  /**
+   * Stretch: one constraint per triangle. `rest` is the inverse rest matrix `[a, b, c, d]`;
+   * `compliance` is `[warp, weft, shear]` compliance divided by the triangle's rest area, then the
+   * internal damping time.
+   */
+  readonly stretch: ConstraintSet;
+  /**
+   * Bending: one constraint per interior edge, vertices `[p0, p1, p2, p3]` (see `BendingStencils`).
+   * `rest` is `[restAngle, 0, 0, 0]`; `compliance` is `[bendCompliance / weight, internalDamping, 0, 0]`.
+   */
+  readonly bend: ConstraintSet;
+}
+
+/** Reorders `arity`-wide rows of `data` (`width` values per row) by `order`. */
+function reorder<T extends Float32Array | Uint32Array>(
+  data: T,
+  width: number,
+  order: Uint32Array,
+): T {
+  const out = new (data.constructor as new (n: number) => T)(data.length);
+  for (let n = 0; n < order.length; n++) {
+    out.set(data.subarray(width * order[n], width * order[n] + width), width * n);
+  }
+  return out;
 }
 
 /** Twice the area of triangle `(a, b, c)` in `p` (the length of the cross product of two edges). */
@@ -99,6 +145,64 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     for (let k = 0; k < 3; k++) vertexTriangles[fill[triangles[3 * t + k]]++] = t;
   }
 
+  for (const key of [
+    'warpCompliance',
+    'weftCompliance',
+    'shearCompliance',
+    'bendCompliance',
+    'internalDamping',
+    'damping',
+    'drag',
+    'lift',
+  ] as const) {
+    if (!(material[key] >= 0)) throw new Error(`[veil] material.${key} must be zero or positive`);
+  }
+  const movable = (v: number) => invMass[v] > 0;
+
+  // Stretch: one constraint per triangle.
+  const stretchRest = buildStretchRest(positions, triangles, spec.uvs, material.grainAngle);
+  const stretchCompliance = new Float32Array(4 * triangleCount);
+  for (let t = 0; t < triangleCount; t++) {
+    const a = stretchRest.area[t];
+    stretchCompliance.set(
+      [
+        material.warpCompliance / a,
+        material.weftCompliance / a,
+        material.shearCompliance / a,
+        material.internalDamping,
+      ],
+      4 * t,
+    );
+  }
+  const stretchColors = colorConstraints(triangles, 3, movable, vertexCount);
+  const stretch: ConstraintSet = {
+    count: triangleCount,
+    arity: 3,
+    indices: reorder(Uint32Array.from(triangles), 3, stretchColors.order),
+    rest: reorder(stretchRest.invRest, 4, stretchColors.order),
+    compliance: reorder(stretchCompliance, 4, stretchColors.order),
+    colorStart: stretchColors.colorStart,
+  };
+
+  // Bending: one constraint per interior edge.
+  const stencils = buildBendingStencils(positions, triangles, spec.restBending ?? 'flat');
+  const bendRest = new Float32Array(4 * stencils.count);
+  const bendCompliance = new Float32Array(4 * stencils.count);
+  for (let s = 0; s < stencils.count; s++) {
+    bendRest[4 * s] = stencils.restAngle[s];
+    bendCompliance[4 * s] = material.bendCompliance / stencils.weight[s];
+    bendCompliance[4 * s + 1] = material.internalDamping;
+  }
+  const bendColors = colorConstraints(stencils.indices, 4, movable, vertexCount);
+  const bend: ConstraintSet = {
+    count: stencils.count,
+    arity: 4,
+    indices: reorder(stencils.indices, 4, bendColors.order),
+    rest: reorder(bendRest, 4, bendColors.order),
+    compliance: reorder(bendCompliance, 4, bendColors.order),
+    colorStart: bendColors.colorStart,
+  };
+
   return {
     vertexCount,
     triangleCount,
@@ -108,5 +212,7 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     vertexTriangleStart,
     vertexTriangles,
     material,
+    stretch,
+    bend,
   };
 }

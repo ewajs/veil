@@ -10,8 +10,9 @@ nothing about garments or rendering engines.
 - **Learn how it works, from zero:** <https://ezequielwajs.com/veil/learn/>
 - **API reference:** <https://ezequielwajs.com/veil/api/>
 
-Status: early. Milestone 1 (scaffold and plumbing: free fall on the GPU, checked against a CPU
-reference) is in progress; see the milestones in [CLAUDE.md](CLAUDE.md).
+Status: early. The core solver works: woven fabric (warp, weft and shear stiffness, grain),
+bending, damping and gusty wind with drag and lift per triangle, on the GPU and checked against a
+CPU reference. Collisions are next; see the milestones in [CLAUDE.md](CLAUDE.md).
 
 ## Use
 
@@ -20,7 +21,12 @@ import { createWorld, createGrid } from '@ewajs/veil';
 
 const world = await createWorld({ device }); // the GPUDevice your renderer uses
 const mesh = createGrid({ width: 1, height: 1, columns: 40, rows: 40 });
-const cloth = world.addCloth({ ...mesh, pinned: new Uint32Array([0, 40]) });
+const cloth = world.addCloth({
+  ...mesh, // positions, triangles, uvs (the uvs say which way the threads run)
+  pinned: new Uint32Array([0, 40]),
+  material: { density: 0.1, bendCompliance: 1 / 2e-6, grainAngle: Math.PI / 4 }, // satin, bias cut
+});
+world.setWind({ velocity: [3, 0, 0], gustiness: 0.5 });
 
 function frame(dt: number) {
   world.step(dt);
