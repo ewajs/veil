@@ -94,7 +94,31 @@ export interface FrameStats {
   readonly dispatches: number;
   /** CPU time spent encoding and submitting, milliseconds. */
   readonly encodeMs: number;
+  /**
+   * GPU time of a recent frame's compute pass (every substep and the output), milliseconds, from
+   * timestamp queries: from the pass's start to its end on the GPU. It lags a frame or two. Null
+   * when the device lacks the `timestamp-query` feature (request it when creating the device) or
+   * before the first measurement. Browsers round timestamps (Chrome to 0.1 ms, unless its WebGPU
+   * developer features are on). Consecutive frames can overlap on the GPU, so it can exceed the
+   * time per frame a clock measures over many frames: read it as how long the solver keeps the GPU,
+   * not as a share of the frame budget.
+   */
+  readonly gpuMs: number | null;
 }
+
+/** Timestamp queries around each frame's compute pass, read back without stalling. */
+interface Timer {
+  readonly querySet: GPUQuerySet;
+  /** Where the two timestamps are resolved each timed frame. */
+  readonly resolve: GPUBuffer;
+  /** Readback buffers not waiting on a map: a frame is timed only when one is free. */
+  readonly free: GPUBuffer[];
+  /** Every readback buffer, to destroy them. */
+  readonly all: readonly GPUBuffer[];
+}
+
+/** Readback buffers for the timer: frames in flight that can be timed at once. */
+const TIMER_READBACKS = 3;
 
 interface Buffers {
   readonly pos: GPUBuffer;
@@ -164,7 +188,9 @@ export class GpuWorld extends WorldCore {
   #selfStepsData = new ArrayBuffer(0);
   #bindGroups: Partial<Record<KernelName, GPUBindGroup>> = {};
   #readbacks = new Map<number, Readback>();
-  #stats: FrameStats = { substeps: 0, dispatches: 0, encodeMs: 0 };
+  #stats: FrameStats = { substeps: 0, dispatches: 0, encodeMs: 0, gpuMs: null };
+  #timer: Timer | null = null;
+  #gpuMs: number | null = null;
   #disposed = false;
   /** The grab patch last written to `grabPatch`, so it is uploaded once per grab. */
   #uploadedPatch: GrabPatch | null = null;
@@ -271,6 +297,11 @@ export class GpuWorld extends WorldCore {
     this.#buffers = null;
     this.#params.destroy();
     this.#colliders.destroy();
+    if (this.#timer) {
+      this.#timer.querySet.destroy();
+      this.#timer.resolve.destroy();
+      for (const b of this.#timer.all) b.destroy();
+    }
   }
 
   /** @inheritDoc */
@@ -383,7 +414,20 @@ export class GpuWorld extends WorldCore {
     const groups = (n: number) => Math.ceil(n / WORKGROUP_SIZE);
     let dispatches = 0;
     const encoder = this.#device.createCommandEncoder({ label: 'veil.step' });
-    const pass = encoder.beginComputePass({ label: 'veil.substeps' });
+    const timer = this.#startTimer();
+    const readback = timer?.free.pop();
+    const pass = encoder.beginComputePass({
+      label: 'veil.substeps',
+      ...(timer && readback
+        ? {
+            timestampWrites: {
+              querySet: timer.querySet,
+              beginningOfPassWriteIndex: 0,
+              endOfPassWriteIndex: 1,
+            },
+          }
+        : {}),
+    });
     const run = (
       name: KernelName,
       offsets: number[],
@@ -451,14 +495,63 @@ export class GpuWorld extends WorldCore {
     }
     run('output', [0], vertexCount);
     pass.end();
+    if (timer && readback) {
+      encoder.resolveQuerySet(timer.querySet, 0, 2, timer.resolve, 0);
+      encoder.copyBufferToBuffer(timer.resolve, 0, readback, 0, 16);
+    }
     this.#device.queue.submit([encoder.finish()]);
-    this.#stats = { substeps: plan.count, dispatches, encodeMs: performance.now() - started };
+    if (timer && readback) this.#readTimer(timer, readback);
+    this.#stats = {
+      substeps: plan.count,
+      dispatches,
+      encodeMs: performance.now() - started,
+      gpuMs: this.#gpuMs,
+    };
   }
 
   /** @inheritDoc */
   protected setInverseMass(vertex: number, invMass: number): void {
     const b = this.#buffers;
     if (b) this.#device.queue.writeBuffer(b.pos, 16 * vertex + 12, new Float32Array([invMass]));
+  }
+
+  /** The timer, made on first use, or null without the `timestamp-query` feature. */
+  #startTimer(): Timer | null {
+    if (this.#timer || !this.#device.features.has('timestamp-query')) return this.#timer;
+    const all = Array.from({ length: TIMER_READBACKS }, (_, i) =>
+      this.#device.createBuffer({
+        label: `veil.timerReadback${i}`,
+        size: 16,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      }),
+    );
+    this.#timer = {
+      querySet: this.#device.createQuerySet({ label: 'veil.timer', type: 'timestamp', count: 2 }),
+      resolve: this.#device.createBuffer({
+        label: 'veil.timerResolve',
+        size: 16,
+        usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+      }),
+      free: [...all],
+      all,
+    };
+    return this.#timer;
+  }
+
+  /** Reads a timed frame's two timestamps once the GPU is done, then frees the buffer. */
+  #readTimer(timer: Timer, readback: GPUBuffer): void {
+    readback.mapAsync(GPUMapMode.READ).then(
+      () => {
+        if (this.#disposed) return;
+        const [begin, end] = new BigUint64Array(readback.getMappedRange());
+        if (end >= begin) this.#gpuMs = Number(end - begin) / 1e6;
+        readback.unmap();
+        timer.free.push(readback);
+      },
+      () => {
+        // Destroyed while waiting (the world was disposed): nothing to read.
+      },
+    );
   }
 
   #readback(cloth: ClothHandle): Readback {
