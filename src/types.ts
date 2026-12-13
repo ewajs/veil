@@ -216,5 +216,8 @@ export const DEFAULT_MATERIAL: Required<Material> = {
 /** Friction of a collider that doesn't say. */
 export const DEFAULT_COLLIDER_FRICTION = 0.5;
 
-/** Most colliders a world can hold at once. */
-export const MAX_COLLIDERS = 16;
+/**
+ * Most colliders a world can hold at once. A body built from capsules takes many: Cloth's legs form
+ * is 31 capsules and a floor. 64 colliders fill 5 KiB of a uniform buffer (WebGPU guarantees 64 KiB).
+ */
+export const MAX_COLLIDERS = 64;

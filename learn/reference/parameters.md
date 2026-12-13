@@ -72,7 +72,7 @@ Air density is fixed at 1.225 kg/m³ (`AIR_DENSITY`).
 ## Colliders
 
 `world.addCollider(spec)` returns a handle for `updateCollider(handle, spec)` (move it; the substeps
-blend from the old pose to the new one) and `removeCollider(handle)`. Up to 16 per world
+blend from the old pose to the new one) and `removeCollider(handle)`. Up to 64 per world
 (`MAX_COLLIDERS`).
 
 | `kind`      | Fields                 | What it is                                      |
