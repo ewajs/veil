@@ -26,6 +26,7 @@
     "build:demo": "vite build --config demo/vite.config.ts",
     "build:learn": "vitepress build learn",
     "build:api": "typedoc",
+    "prepare": "npm run build:lib",
     "learn:dev": "vitepress dev learn --port 5492",
     "preview": "vite preview --config demo/vite.config.ts --port 4517 --strictPort",
     "typecheck": "tsc --noEmit",
