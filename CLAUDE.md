@@ -23,12 +23,17 @@ are not. Papers are fine to implement; cite them in docs.
 The owner is new to physics simulation. He has delegated the mathematical modeling and solver
 decisions to Claude, and wants to learn along the way without being a bottleneck:
 
-- `docs/concepts.md` is the plain-language introduction: what each idea is, why it is there, with
-  pictures in words and no unexplained jargon. Grow it with every milestone that introduces a new
-  concept, before or with the code that uses it.
-- `docs/solver.md` is the precise version: the math, the GPU layout, the references.
+- **The learning site** (`learn/`, VitePress, English only for now; owner, Dec 13, 2026) is the main
+  doc. Its **Guide** explains each idea from zero, in plain words first and the math after, with
+  interactive explorers (Vue components in `learn/.vitepress/theme/explorers/`) that run small
+  models or Veil's own CPU solver in the page. Its **Reference** is the precise version: the
+  algorithm, the GPU layout, every parameter, the papers. Grow both with every PR that introduces a
+  concept, in the same PR as the code. Explorer models live in `learn/.vitepress/learn/` and have
+  unit tests.
+- **The API reference** is TypeDoc, strict (`treatWarningsAsErrors`, `notDocumented`): every
+  export has TSDoc.
 - Every PR description has a short **Concepts** section: what new idea this PR uses, in two or three
-  plain sentences, linking to the doc section.
+  plain sentences, linking to the guide.
 - Architecture and dependency choices are still discussed with him first; modeling choices are
   Claude's, documented and justified.
 
@@ -88,9 +93,12 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
 - **One buffer pool per world**: all cloths of a world share structure-of-arrays storage buffers,
   each cloth a range (offsets aligned to 256 bytes), so each pass is one dispatch however many cloths
   there are, and cloth-cloth collision comes for free later. Adding or removing a cloth reallocates.
-- **Output**: per cloth, `{ buffer, offset, vertexCount }` of `vec4<f32>` positions and normals
-  (buffers made with `STORAGE | VERTEX | COPY_SRC`), which a renderer binds or copies GPU to GPU, plus
-  an async CPU readback (may lag a frame or two) for picking and tests.
+- **Output**: `world.output(cloth)` gives packed `float32x3` positions and normals (an output pass
+  writes them once per frame, from the solver's `vec4` state) at a 256-byte-aligned offset, in
+  buffers made with `STORAGE | VERTEX | COPY_SRC`. Packed because three.js vertex attributes are
+  `float32x3`: a renderer copies the range GPU to GPU into its mesh (as Cloth's NeDO binding does;
+  the demo's `ClothBinding` shows how) or binds it directly. Plus an async CPU readback (lags a frame
+  or two) for picking and tests.
 - **A CPU reference solver in TypeScript** with the same algorithm: the model build (topology, rest
   data, coloring, CSR lists) is shared TS that both paths use, the GPU uploads exactly those arrays,
   and every kernel exists twice with the same name (WGSL in `.wgsl` files imported with `?raw`, and
@@ -101,6 +109,12 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   the real consumer, renders with three: the demo exercises the same path an adapter will (copy the
   positions buffer GPU to GPU into the mesh, as Cloth's NeDO binding does), and we don't build a
   renderer.
+- **Dev dependencies**: three (demo rendering), lil-gui (the demo's panel), VitePress and
+  markdown-it-mathjax3 (learning site), TypeDoc (API reference), plus the usual tooling. The library
+  itself has no runtime dependencies.
+- **One site on GitHub Pages** from `main`: the demo at `/veil/`, the learning site at
+  `/veil/learn/`, the API reference at `/veil/api/`, built into `dist/site`. The deploy job skips
+  itself until the owner turns Pages on (Settings > Pages > Source: GitHub Actions).
 - **Package name `@ewajs/veil`**, `"private": true` for now (no npm publish). The repo is public,
   so Cloth can depend on `github:ewajs/veil#v0.1.0` without tokens or secrets.
 
@@ -143,6 +157,12 @@ adapter hiding it.
    - planes, spheres and capsules with thickness and friction;
    - grab and drag, reset;
    - long-range attachments.
+
+   **Decision gate** (owner, Dec 13, 2026): before milestone 4, a quick adapter in Cloth puts Veil
+   (still without self-collision) side by side with Jolt (with Cloth's self-collision patch) and
+   NeDO. If its drape and wind don't look clearly better, rethink before the hard part. Milestones
+   1–3 run autonomously; the owner judges at the gate.
+
 4. **Self-collision:**
    - a GPU spatial hash (counting sort);
    - vertex-vertex with thickness, skipping pairs whose rest distance is short;
@@ -164,8 +184,8 @@ adapter hiding it.
 - Simple over clever; abstract only when the pattern has emerged. Add a dependency only when it's a
   popular, standard, meaningful choice that simplifies a non-essential part, and only under a
   license allowed above.
-- Docs he reads: `docs/concepts.md` (learn), `docs/solver.md` (math, GPU layout, references),
-  `docs/verification.md` (fps per device, what was checked in a real browser).
+- Docs he reads: the learning site (`learn/`), PR descriptions, `docs/verification.md` (fps per
+  device, what was checked in a real browser).
 - Code, comments and docs 100% in English. He chats in Spanish (Buenos Aires) or English.
 - Conventions: `#private` fields, TSDoc on exports, named constants for tuning, `[area]`-tagged
   logs, debug output only under `?debug`.
@@ -184,14 +204,30 @@ Release it right after, also on failure:
 
     rmdir /private/tmp/claude-501/-Users-ezequielwajs-Repos-misc-cloth/dd183b73-1d9e-522c-8753-3b676dfbde6b/scratchpad/mac-gpu.lock
 
-Hold it per run, not for hours. Use ports 5491 (dev) and 4517 (e2e preview); Cloth uses 5391 and
-4417. Run e2e under `caffeinate -dimsu`. The Linux desktop (`ssh ezequiel@ezequiel-desktop`, RTX 3070
+Hold it per run, not for hours. Use ports 5491 (dev) and 4517 (e2e preview); Cloth uses 5391 and 4417. Run e2e under `caffeinate -dimsu`. The Linux desktop (`ssh ezequiel@ezequiel-desktop`, RTX 3070
 Ti) is fine for unit tests and builds. Its Chrome runs WebGPU only with `--enable-unsafe-webgpu
 --enable-features=Vulkan`, and NeDO was measured at 3–6 fps there (under investigation), so don't
 trust fps from it yet. Its GPU lock is `/tmp/cloth-gpu.lock` on that machine.
+
+## Tests
+
+- Unit tests (Vitest, node) run the CPU reference: the physics tests live there.
+- Browser tests (Playwright, `e2e/`, local only) run headed real Chrome against the production
+  preview at `/veil/`. `demo/harness.html` exposes `window.harness`, which runs a scene on the GPU
+  world and the CPU reference and reports how far apart they end; the demo exposes `window.veil`
+  under `?debug`. Every test fails on an unexpected console error. Screenshots go to `test-report/`
+  (git-ignored).
 
 ## Gotchas
 
 - Node >= 22.12 (Node 24 in `.nvmrc`).
 - Headless Chrome on a machine without a GPU returns a null adapter: browser tests run headed in
   real Chrome.
+- `npm run build:demo` empties `dist/site` (the learning site and API docs build into it after), so
+  don't run it while an e2e preview is serving.
+- The demo aliases `three` to `three/webgpu` with an exact-match regex (`/^three$/`); a plain alias
+  also rewrites `three/webgpu` itself.
+- `GPUBufferUsage` and friends don't exist in node: read them inside functions, never at module
+  load, so the CPU tests can import the GPU modules.
+- Velocities are rebuilt from float32 positions each substep, so they carry ~1e-4 relative rounding
+  error: compare them relatively in tests.

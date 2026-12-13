@@ -1,0 +1,35 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Veil API reference",
+  "entryPoints": ["src/index.ts"],
+  "tsconfig": "tsconfig.build.json",
+  "out": "dist/site/api",
+  "readme": "none",
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "excludeInternal": true,
+  "excludeExternals": true,
+  "includeVersion": false,
+  "sourceLinkTemplate": "https://github.com/ewajs/veil/blob/main/{path}#L{line}",
+  "navigationLinks": {
+    "Demo": "/veil/",
+    "Learn": "/veil/learn/",
+    "Repository": "https://github.com/ewajs/veil"
+  },
+  "treatWarningsAsErrors": true,
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": true
+  },
+  "requiredToBeDocumented": [
+    "Class",
+    "Interface",
+    "TypeAlias",
+    "Function",
+    "Method",
+    "Accessor",
+    "Variable",
+    "Property"
+  ]
+}

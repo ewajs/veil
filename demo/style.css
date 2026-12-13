@@ -1,0 +1,64 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #15171c;
+  color: #e8e6e3;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+#stage {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+.title {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  pointer-events: none;
+}
+.title h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.title p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  opacity: 0.75;
+}
+.title a {
+  color: inherit;
+  pointer-events: auto;
+}
+#status:empty {
+  display: none;
+}
+#status {
+  position: fixed;
+  inset: 40% 20px auto;
+  margin: 0 auto;
+  max-width: 480px;
+  padding: 16px 20px;
+  border-radius: 10px;
+  background: #2a1f22;
+  text-align: center;
+}
+#debug {
+  position: fixed;
+  left: 20px;
+  bottom: 16px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 55%);
+  font:
+    12px/1.45 ui-monospace,
+    monospace;
+}
