@@ -45,9 +45,10 @@ of cloth simulation lives, and most of this guide is about it.
 
 ## In Veil today
 
-Veil does all three except collisions: gravity and wind push the vertices, and the fabric resists
-stretching, shearing and bending, with stiffnesses you can look up for a real fabric. Pinned
-vertices stay put. The next chapters explain each piece; collisions with bodies and the floor come
+Veil does all three: gravity and wind push the vertices; the fabric resists stretching, shearing
+and bending, with stiffnesses you can look up for a real fabric; and it rests on floors, balls and
+rails, with friction. Pinned vertices stay put, and you can grab and drag any vertex. The next
+chapters explain each piece. The one thing missing is the cloth colliding with itself, which comes
 next.
 
 ::: details Where this lives in the code

@@ -3,6 +3,41 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Milestone 3: collisions and interaction (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+### GPU against the CPU reference (`e2e/agreement.e2e.ts`)
+
+| Scene                                      | Horizon | Largest difference | Mean difference |
+| ------------------------------------------ | ------- | ------------------ | --------------- |
+| Drape: cloth lands on a ball (plus floor)  | 0.35 s  | 3.8 mm             | 0.11 mm         |
+| Towel on a rail, a corner dragged by 27 cm | 0.33 s  | 1.3 mm             | 0.03 mm         |
+
+Earlier scenes unchanged (square and flag within 5 µm). Contact is a branch (in or out, stick or
+slide), so rounding can send the odd vertex down the other one; the cloth as a whole agrees to a
+tenth of a millimeter. The tests bound the mean at 0.5 mm and the largest at 1 cm.
+
+### Physics (CPU reference, `test/collisions.test.ts`)
+
+- Floor: a dropped cloth rests at exactly its thickness (3 mm), never below.
+- Ball: never entered while draping.
+- Slope at 25° (learning site explorer): slides at friction 0.44, holds at 0.47; Coulomb's limit
+  is tan 25° = 0.466.
+- Long-range attachments: a 60 cm square let go level, held by two corners, ends stretched 20 % near
+  its corners without them, 2.9 % with them (learning site explorer); hung by its top edge, the hem
+  sags under 2 mm at 600 substeps/s.
+- Grab: the held vertex follows its target; let go, it keeps its velocity; a pin moved by a grab
+  stays where it was left.
+
+### Demo, checked by eye
+
+Square, flag, drape and the new towel-over-a-rail scene render on WebGPU (fps 110–120 in the e2e,
+headed Chrome; 175–181 dispatches per frame at 120 Hz). The drape settles over the ball in four hanging
+corners with soft folds; where folds meet, the cloth crosses itself (no self-collision until
+milestone 4). The towel hangs in two layers over the rail and holds. Dragging the hanging square's
+hem with the mouse lifts it, and it drops back when let go (`e2e/demo.e2e.ts`).
+
 ## Milestone 2: the core solver (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
@@ -42,8 +77,8 @@ Measured on a 1 m square, 20 × 20 cells, default material:
 
 - Hanging from its top edge: at rest within 5 s (mean speed 0.08 mm/s); edges stretched 0.4% on
   average, 3.1% at most (next to the pins).
-- Convergence: the hem sags 2.8 cm at 300 substeps/s, 0.8 cm at 600, 0.2 cm at 1200. Long-range
-  attachments (milestone 3) address the rest.
+- Convergence (without long-range attachments): the hem sags 2.8 cm at 300 substeps/s, 0.8 cm at
+  600, 0.2 cm at 1200. With them (milestone 3) it sags under 2 mm at 600.
 - Hanging from two corners: each second's peak energy below the last; 0.5 cm/s after 10 s.
 - Bias against straight grain (shear 1 N/m): the bias hem hangs 5.9 cm lower.
 - Wind 4 m/s, gustiness 0.6: the hem streams out about 1 m downwind and keeps moving; 8 s after the

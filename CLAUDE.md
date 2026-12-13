@@ -84,6 +84,19 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   `wind − v`, so still air damps motion too. No air is simulated: a triangle doesn't shelter the ones
   behind it. Cloth's current breeze (a uniform acceleration added to gravity) sways and billows but
   never flaps: that's the gap this fixes.
+- **Colliders are analytic shapes** (plane, sphere, capsule; up to 16 per world, 20 floats each in
+  a uniform buffer, poses at both ends of the frame blended per substep). One `collide` pass per
+  substep, one thread per vertex, after bending: push out to the cloth's `thickness`, then
+  position-level Coulomb friction against the surface's motion (Macklin et al. 2014), contact μ the
+  geometric mean of cloth and collider. Last in the substep so nothing undoes it. GPU and CPU agree
+  through contact to ~0.1 mm mean; single vertices can differ by millimeters (contact branches).
+- **Long-range attachments on by default** (Kim et al. 2012), in the same per-vertex pass: each
+  vertex leashed to its nearest pin by its rest distance along mesh edges (multi-source Dijkstra at
+  load). Tight by default; `attachments: <slack>` for fabrics that must lengthen (a bias cut: a tight
+  leash forbids it), `false` to study the bare solver.
+- **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
+  frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
+  the pin.
 - **It must come to rest.** Energy must never grow: a cloth left alone settles within a few seconds,
   and a time-series test enforces it. (Lesson from NeDO in Cloth, which bounced forever at some
   timesteps.)

@@ -27,7 +27,8 @@ is copied across on the GPU, so they carry on moving.
 | `outPositions`        | `array<f32>`       | vertex×3 | packed positions for rendering                  |
 | `outNormals`          | `array<f32>`       | vertex×3 | packed unit normals for rendering               |
 | `force`               | `array<vec4<f32>>` | triangle | air force on the triangle (N)                   |
-| `vertexParams`        | `array<vec4<f32>>` | vertex   | velocity damping (1/s) in `x`                   |
+| `vertexParams`        | `array<vec4<f32>>` | vertex   | damping (1/s), thickness (m), friction, leash   |
+| `vertexAnchor`        | `array<u32>`       | vertex   | nearest pin (world index), or `0xffffffff`      |
 | `clothParams`         | `array<vec4<f32>>` | cloth    | drag and lift coefficients                      |
 | `stretchIndices`      | `array<vec4<u32>>` | triangle | its three vertices, in color order              |
 | `stretchRest`         | `array<vec4<f32>>` | triangle | inverse rest matrix `a, b, c, d`                |
@@ -37,10 +38,16 @@ is copied across on the GPU, so they carry on moving.
 | `bendCompliance`      | `array<vec4<f32>>` | edge     | compliance / weight; damping                    |
 | `params`              | uniform `Params`   | substep  | gravity, substep, wind, gustiness, counts, time |
 | `ranges`              | uniform `Range`    | color    | first constraint and count of each color        |
+| `colliders`           | uniform, 16 × 80 B | collider | kind, friction, radius; pose at both frame ends |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
 Veil's shaders use no atomics at all: WebKit's Metal backend miscompiles
 `atomicCompareExchangeWeak`, which kept NeDO off iPhones in the Cloth demo.
+
+`colliders` is rewritten once per frame: up to 16 colliders, each 20 floats (`kind`, `friction`,
+`radius`, padding, then two points for the pose at the last frame and two for the new one; a plane's
+are a point and its normal, a sphere's its center twice). `params` (80 bytes) carries the substep's
+start and end fractions of the frame for blending them, and the grabbed vertex with its target.
 
 `params` holds one slot per substep, 256 bytes apart (WebGPU's uniform offset alignment), bound with
 a dynamic offset, so a whole frame's parameters are written with one `writeBuffer`. `ranges` works
@@ -59,6 +66,7 @@ for each substep:
   predict      one thread per vertex        save prev; v += h·(g + w·Σforce/3); x += h·v
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
   bend         one dispatch per color       dihedral angle (one thread per inner edge)
+  collide      one thread per vertex        leash to the nearest pin; colliders, friction
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals
 ```
@@ -66,7 +74,7 @@ output         one thread per vertex        packed positions, area-weighted norm
 and submits it. Dispatches within one pass run in order, each seeing the previous one's writes. At
 cloth sizes (thousands of vertices) the GPU is limited by how many dispatches it runs, not by the
 arithmetic in each, so the diagnostics overlay (`?debug` in the demo) counts dispatches per frame:
-about 290 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measurements).
+about 300 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measurements).
 
 ## Rendering without a CPU round trip
 

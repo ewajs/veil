@@ -22,7 +22,8 @@ tests check that the two agree.
 | 2   | `predict`           | one per vertex     | save `prev`; gather air forces; integrate; move       |
 | 3   | `stretch` per color | one per triangle   | warp, weft and shear constraints, in that order       |
 | 4   | `bend` per color    | one per inner edge | dihedral angle constraint                             |
-| 5   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
+| 5   | `collide`           | one per vertex     | long-range attachment, then colliders with friction   |
+| 6   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
 
 ### Predict
 
@@ -35,7 +36,9 @@ $$
 \mathbf{x} \mathrel{+}= h\,\mathbf{v}
 $$
 
-Pinned vertices ($w = 0$) don't move.
+Pinned vertices ($w = 0$) don't move. The grabbed vertex (inverse mass set to 0 while held) is put
+at its target blended across the frame: $\mathbf{g}_0 + f(\mathbf{g}_1 - \mathbf{g}_0)$ at the
+substep's end fraction $f$ (see [Holding and grabbing](../guide/holding)).
 
 ### Projection
 
@@ -87,13 +90,29 @@ $\theta = \operatorname{atan2}((\mathbf{n}_A\times\mathbf{n}_B)\cdot\hat{\mathbf
 (`dihedralAngle` in `src/sim/bend.ts`; checked against finite differences in `bend.test.ts`).
 Compliance $1/(B\,w)$ with $w = |\mathbf{e}|^2/(A_A + A_B)$.
 
+### Collide
+
+One thread per vertex, each writing only itself:
+
+1. **Long-range attachment** (Kim et al. 2012): if the vertex is farther from its anchor
+   $\mathbf{x}_a$ (its nearest pin along the mesh, found at load by multi-source Dijkstra) than
+   $L = d(1+s)$, with $d$ the rest path length and $s$ the slack, move it to distance $L$ along
+   $\mathbf{x} - \mathbf{x}_a$.
+2. **Colliders** (planes, spheres, capsules), each in turn: with signed distance $d$ and normal
+   $\mathbf{n}$ at the nearest surface point, push $\delta = t - d$ out if positive ($t$ the cloth's
+   thickness); then remove the slide $\mathbf{s}$ (motion over the substep relative to the surface's,
+   tangential part) by $\min(1, \mu\delta/|\mathbf{s}|)$ with
+   $\mu = \sqrt{\mu_\text{cloth}\mu_\text{collider}}$ (Macklin et al. 2014). Collider poses are
+   blended linearly across the frame. See [Collisions and friction](../guide/collisions).
+
 ### Velocities
 
 $$
 \mathbf{v} = \frac{\mathbf{x} - \mathbf{x}_\text{prev}}{h\,(1 + c\,h)}
 $$
 
-with the vertex's damping coefficient $c$ (its cloth's `damping`).
+with the vertex's damping coefficient $c$ (its cloth's `damping`). Every vertex gets one, pinned or
+not, so a vertex let go after a grab flies on with its hand's velocity.
 
 ## Output
 
@@ -104,7 +123,10 @@ vertex gathering the unnormalized normals of its triangles through the vertex â†
 
 - **GPU against CPU.** Same data, same order within float32 rounding (the GPU may fuse
   multiply-adds and has its own `sin`): after 0.1 s of a hanging cloth they agree within 3 Âµm, after
-  2 s within 10 Âµm, also in gusty wind (`e2e/agreement.e2e.ts`).
+  2 s within 10 Âµm, also in gusty wind (`e2e/agreement.e2e.ts`). Through contact (a cloth landing
+  on a ball, a towel dragged over a rail) the mean distance stays under 0.1 mm, but the odd vertex
+  differs by millimeters: contact is a branch (in or out, stick or slide), and rounding can send a
+  vertex down the other one.
 - **Convergence.** With one iteration per substep, constraints stiffer than a single pass can
   reach come out softer. The hem of a 1 m cloth hanging from its top edge sags 2.8 cm at 300
   substeps/s, 0.8 cm at 600 and 0.2 cm at 1200 (true value: under 1 mm). Very stiff bending on fine
@@ -118,4 +140,6 @@ vertex gathering the unnormalized normals of its triangles through the vertex â†
 | `src/sim/stretch.test.ts`, `src/sim/bend.test.ts` | constraints are zero at rest; gradients by finite differences  |
 | `src/model/bending.test.ts`                       | hinge energy equals plate energy, at every resolution          |
 | `test/physics.test.ts`                            | settling, stretch, convergence, energy, bias, rest angle, wind |
+| `src/model/attachments.test.ts`                   | nearest pin and distance along the mesh                        |
+| `test/collisions.test.ts`                         | floor, ball, rail, slope friction, moving surfaces, LRA, grab  |
 | `e2e/agreement.e2e.ts`                            | the GPU agrees with the CPU reference                          |

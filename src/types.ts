@@ -110,6 +110,7 @@ export interface ColliderBase {
 
 /** An infinite plane: cloth stays on the side its normal points to (a floor, a table top). */
 export interface PlaneCollider extends ColliderBase {
+  /** Which shape this is. */
   readonly kind: 'plane';
   /** Any point on the plane, meters. */
   readonly point: Vec3;
@@ -119,6 +120,7 @@ export interface PlaneCollider extends ColliderBase {
 
 /** A solid ball. */
 export interface SphereCollider extends ColliderBase {
+  /** Which shape this is. */
   readonly kind: 'sphere';
   /** Center, meters. */
   readonly center: Vec3;
@@ -128,6 +130,7 @@ export interface SphereCollider extends ColliderBase {
 
 /** A solid capsule: every point within `radius` of the segment from `a` to `b` (an arm, a rail). */
 export interface CapsuleCollider extends ColliderBase {
+  /** Which shape this is. */
   readonly kind: 'capsule';
   /** One end of the axis, meters. */
   readonly a: Vec3;
