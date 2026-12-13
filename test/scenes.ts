@@ -150,3 +150,38 @@ export function hemHeight(spec: ClothSpec, p: Float32Array): number {
   }
   return sum / n;
 }
+
+/**
+ * An open tube around the y axis, a skirt-like shape: `around` vertices per ring, `rows + 1` rings
+ * from `top` down `height` meters, welded at the seam. Ring 0 is the top; vertex `j * around + i` is
+ * ring j, angle `2π i / around`.
+ */
+export function tube(
+  radius: number,
+  height: number,
+  around: number,
+  rows: number,
+  top: number,
+): { positions: Float32Array; triangles: Uint32Array } {
+  const positions = new Float32Array(3 * around * (rows + 1));
+  for (let j = 0; j <= rows; j++) {
+    for (let i = 0; i < around; i++) {
+      const a = (2 * Math.PI * i) / around;
+      positions.set(
+        [radius * Math.cos(a), top - (height * j) / rows, radius * Math.sin(a)],
+        3 * (j * around + i),
+      );
+    }
+  }
+  const triangles: number[] = [];
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < around; i++) {
+      const a = j * around + i;
+      const b = j * around + ((i + 1) % around);
+      const [c, d] = [a + around, b + around];
+      if ((i + j) % 2) triangles.push(a, c, b, b, c, d);
+      else triangles.push(a, c, d, a, d, b);
+    }
+  }
+  return { positions, triangles: Uint32Array.from(triangles) };
+}

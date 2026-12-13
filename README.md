@@ -12,8 +12,9 @@ nothing about garments or rendering engines.
 
 Status: early. The core solver works: woven fabric (warp, weft and shear stiffness, grain),
 bending, damping and gusty wind with drag and lift per triangle; planes, spheres and capsules with
-friction; long-range attachments to pins; grabbing and dragging. All on the GPU and checked
-against a CPU reference. Self-collision is next; see the milestones in [CLAUDE.md](CLAUDE.md).
+friction; long-range attachments to pins; grabbing and dragging; self-collision, also between
+cloths. All on the GPU and checked against a CPU reference. See the milestones in
+[CLAUDE.md](CLAUDE.md).
 
 ## Use
 

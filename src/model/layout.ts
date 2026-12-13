@@ -1,4 +1,5 @@
 import { NO_ANCHOR } from './attachments';
+import { buildSelfGrid, type SelfGrid } from '../sim/selfCollision';
 import type { ClothModel, ConstraintSet } from './cloth';
 
 /**
@@ -71,6 +72,18 @@ export interface WorldLayout {
   readonly stretch: MergedConstraints;
   /** Bending constraints of every cloth, merged by color. */
   readonly bend: MergedConstraints;
+  /**
+   * Per vertex: its cloth's position in `ranges` plus one when the cloth self-collides, 0 when it
+   * doesn't (and for padding).
+   */
+  readonly selfCloth: Uint32Array<ArrayBuffer>;
+  /**
+   * Per triangle, which of its edges are on the cloth's boundary (a hem, an opening): bit 0 for the
+   * edge from its first corner to its second, bit 1 second to third, bit 2 third to first.
+   */
+  readonly triangleBoundary: Uint32Array<ArrayBuffer>;
+  /** The self-collision grid. */
+  readonly selfGrid: SelfGrid;
 }
 
 /** Merges one kind of constraint of every cloth by color, offsetting vertex indices. */
@@ -131,6 +144,8 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
   const triangles = new Uint32Array(4 * triangleCount);
   const vertexTriangleStart = new Uint32Array(vertexCount + 1);
   const vertexTriangles = new Uint32Array(3 * triangleCount);
+  const selfCloth = new Uint32Array(Math.max(1, vertexCount));
+  const triangleBoundary = new Uint32Array(Math.max(1, triangleCount));
 
   models.forEach((m, c) => {
     const { vertexStart: v0, triangleStart: t0 } = ranges[c];
@@ -143,10 +158,23 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
         4 * (v0 + v),
       );
       if (anchor !== NO_ANCHOR) vertexAnchor[v0 + v] = v0 + anchor;
+      if (m.selfCollision) selfCloth[v0 + v] = c + 1;
     }
+    const uses = new Map<number, number>();
+    const key = (i: number, j: number) => Math.min(i, j) * m.vertexCount + Math.max(i, j);
     for (let t = 0; t < m.triangleCount; t++) {
       for (let k = 0; k < 3; k++) triangles[4 * (t0 + t) + k] = v0 + m.triangles[3 * t + k];
       triangles[4 * (t0 + t) + 3] = c;
+      for (let k = 0; k < 3; k++) {
+        const e = key(m.triangles[3 * t + k], m.triangles[3 * t + ((k + 1) % 3)]);
+        uses.set(e, (uses.get(e) ?? 0) + 1);
+      }
+    }
+    for (let t = 0; t < m.triangleCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const e = key(m.triangles[3 * t + k], m.triangles[3 * t + ((k + 1) % 3)]);
+        if (uses.get(e) === 1) triangleBoundary[t0 + t] |= 1 << k;
+      }
     }
   });
 
@@ -188,5 +216,8 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
       models.map((m) => m.bend),
       ranges,
     ),
+    selfCloth,
+    triangleBoundary,
+    selfGrid: buildSelfGrid(restState, triangles, vertexParams, selfCloth),
   };
 }

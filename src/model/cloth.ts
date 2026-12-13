@@ -68,6 +68,8 @@ export interface ClothModel {
    * has none or attachments are off) and the most it may be from it, meters.
    */
   readonly attachments: Attachments;
+  /** Whether the cloth collides with itself and with the world's other self-colliding cloths. */
+  readonly selfCollision: boolean;
 }
 
 /** Reorders `arity`-wide rows of `data` (`width` values per row) by `order`. */
@@ -261,5 +263,6 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     stretch,
     bend,
     attachments,
+    selfCollision: spec.selfCollision ?? true,
   };
 }

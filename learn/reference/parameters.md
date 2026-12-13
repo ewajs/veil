@@ -19,7 +19,7 @@ Given per cloth (`addCloth({ ..., material })`); anything left out takes the def
 | `drag`            |         | 1          | aerodynamic drag coefficient                          | 0.8 – 1.3                                       |
 | `lift`            |         | 0.5        | aerodynamic lift coefficient                          | 0 – 1                                           |
 | `grainAngle`      | rad     | 0          | warp direction from the UV v axis, towards +u         | 0 straight grain, π/4 bias                      |
-| `thickness`       | m       | 0.003      | how far the cloth stays from colliders' surfaces      | 0.001 – 0.005                                   |
+| `thickness`       | m       | 0.003      | how far the cloth stays from colliders and layers     | 0.001 – 0.005                                   |
 | `friction`        |         | 0.4        | friction against colliders (combined with theirs)     | satin 0.2, cotton 0.5, wool 0.7                 |
 
 Stiffness is entered as compliance (its inverse) because that's what XPBD takes, and because 0
@@ -34,15 +34,16 @@ cotton, 5 cm for denim. Stiff bending on fine meshes has a limit; see
 
 ## Cloth
 
-| Field         | What it is                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `positions`   | rest positions, meters, `[x, y, z]` per vertex, a welded mesh                                                                                    |
-| `triangles`   | three vertex indices per triangle, counter-clockwise from the front                                                                              |
-| `pinned`      | vertices held in place                                                                                                                           |
-| `uvs`         | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner                                                             |
-| `restBending` | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles; or a per-vertex mask (`Uint8Array`) keeping them only where marked |
-| `bendScale`   | per-vertex multiplier on bending stiffness (`Float32Array`; a collar 8, default 1)                                                               |
-| `attachments` | long-range attachments to the pins: `true` (default, tight), `false`, or a slack                                                                 |
+| Field           | What it is                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `positions`     | rest positions, meters, `[x, y, z]` per vertex, a welded mesh                                                                                    |
+| `triangles`     | three vertex indices per triangle, counter-clockwise from the front                                                                              |
+| `pinned`        | vertices held in place                                                                                                                           |
+| `uvs`           | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner                                                             |
+| `restBending`   | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles; or a per-vertex mask (`Uint8Array`) keeping them only where marked |
+| `bendScale`     | per-vertex multiplier on bending stiffness (`Float32Array`; a collar 8, default 1)                                                               |
+| `attachments`   | long-range attachments to the pins: `true` (default, tight), `false`, or a slack                                                                 |
+| `selfCollision` | `true` (default): collides with itself and the world's other self-colliding cloths; `false` saves its cost (a flag)                              |
 
 A slack of 0.2 lets each vertex get 20 % farther from its nearest pin than the fabric between them
 measures at rest: use it for fabrics that should stretch under their weight, such as a bias cut. See
@@ -56,6 +57,20 @@ measures at rest: use it for fabrics that should stretch under their weight, suc
 | `maxFrameDt`     | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
 | `gravity`        | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
 | `bendIterations` |      | 1               | bending passes per substep, for stiff parts on fine meshes     |
+
+## Self-collision constants
+
+Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
+
+| Constant                | Value | What it is                                                                  |
+| ----------------------- | ----- | --------------------------------------------------------------------------- |
+| `SELF_REFRESH_SUBSTEPS` | 5     | substeps between candidate searches (twice per 60 Hz frame)                 |
+| `SELF_MIN_MARGIN`       | 5 mm  | how far beyond the thickness a triangle is always a candidate               |
+| `SELF_MARGIN`           | 3 cm  | the most beyond the thickness the search looks (sets the grid's cell size)  |
+| `SELF_LOOKAHEAD`        | 1.5   | look-ahead, in multiples of how far two can close in before the next search |
+| `SELF_CANDIDATES`       | 32    | candidate triangles kept per vertex                                         |
+| `SELF_PER_CELL`         | 8     | candidates kept per grid cell before merging                                |
+| `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
 meshes) at a proportional cost. Extra bending passes help bending alone, at the cost of the bending

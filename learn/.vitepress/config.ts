@@ -13,6 +13,7 @@ const guide = [
   { text: '8. Solving in parallel', link: '/guide/parallel' },
   { text: '9. Collisions and friction', link: '/guide/collisions' },
   { text: '10. Holding and grabbing', link: '/guide/holding' },
+  { text: '11. Self-collision', link: '/guide/self-collision' },
 ];
 
 /** Precise pages: the math, the GPU layout, every parameter. */

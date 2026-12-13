@@ -16,30 +16,37 @@ is copied across on the GPU, so they carry on moving.
 
 ## Buffers
 
-| Buffer                | Type               | Per      | Contents                                        |
-| --------------------- | ------------------ | -------- | ----------------------------------------------- |
-| `pos`                 | `array<vec4<f32>>` | vertex   | position (m), inverse mass (1/kg) in `w`        |
-| `prev`                | `array<vec4<f32>>` | vertex   | position at the start of the substep            |
-| `vel`                 | `array<vec4<f32>>` | vertex   | velocity (m/s)                                  |
-| `triangles`           | `array<vec4<u32>>` | triangle | three world vertex indices, cloth index in `w`  |
-| `vertexTriangleStart` | `array<u32>`       | vertex+1 | where each vertex's triangle list starts        |
-| `vertexTriangles`     | `array<u32>`       | corner   | triangle indices, grouped by vertex             |
-| `outPositions`        | `array<f32>`       | vertex×3 | packed positions for rendering                  |
-| `outNormals`          | `array<f32>`       | vertex×3 | packed unit normals for rendering               |
-| `force`               | `array<vec4<f32>>` | triangle | air force on the triangle (N)                   |
-| `vertexParams`        | `array<vec4<f32>>` | vertex   | damping (1/s), thickness (m), friction, leash   |
-| `vertexAnchor`        | `array<u32>`       | vertex   | nearest pin (world index), or `0xffffffff`      |
-| `clothParams`         | `array<vec4<f32>>` | cloth    | drag and lift coefficients                      |
-| `stretchIndices`      | `array<vec4<u32>>` | triangle | its three vertices, in color order              |
-| `stretchRest`         | `array<vec4<f32>>` | triangle | inverse rest matrix `a, b, c, d`                |
-| `stretchCompliance`   | `array<vec4<f32>>` | triangle | warp, weft, shear compliance / area; damping    |
-| `bendIndices`         | `array<vec4<u32>>` | edge     | `p0, p1, p2, p3`, in color order                |
-| `bendRest`            | `array<vec4<f32>>` | edge     | rest angle in `x`                               |
-| `bendCompliance`      | `array<vec4<f32>>` | edge     | compliance / weight; damping                    |
-| `bendLambda`          | `array<f32>`       | edge     | the hinge's multiplier over a substep's passes  |
-| `params`              | uniform `Params`   | substep  | gravity, substep, wind, gustiness, counts, time |
-| `ranges`              | uniform `Range`    | color    | first constraint, count, first-pass flag        |
-| `colliders`           | uniform, 64 × 80 B | collider | kind, friction, radius; pose at both frame ends |
+| Buffer                | Type               | Per       | Contents                                                               |
+| --------------------- | ------------------ | --------- | ---------------------------------------------------------------------- |
+| `pos`                 | `array<vec4<f32>>` | vertex    | position (m), inverse mass (1/kg) in `w`                               |
+| `prev`                | `array<vec4<f32>>` | vertex    | position at the start of the substep                                   |
+| `vel`                 | `array<vec4<f32>>` | vertex    | velocity (m/s)                                                         |
+| `triangles`           | `array<vec4<u32>>` | triangle  | three world vertex indices, cloth index in `w`                         |
+| `vertexTriangleStart` | `array<u32>`       | vertex+1  | where each vertex's triangle list starts                               |
+| `vertexTriangles`     | `array<u32>`       | corner    | triangle indices, grouped by vertex                                    |
+| `outPositions`        | `array<f32>`       | vertex×3  | packed positions for rendering                                         |
+| `outNormals`          | `array<f32>`       | vertex×3  | packed unit normals for rendering                                      |
+| `force`               | `array<vec4<f32>>` | triangle  | air force on the triangle (N)                                          |
+| `vertexParams`        | `array<vec4<f32>>` | vertex    | damping (1/s), thickness (m), friction, leash                          |
+| `vertexAnchor`        | `array<u32>`       | vertex    | nearest pin (world index), or `0xffffffff`                             |
+| `clothParams`         | `array<vec4<f32>>` | cloth     | drag and lift coefficients                                             |
+| `stretchIndices`      | `array<vec4<u32>>` | triangle  | its three vertices, in color order                                     |
+| `stretchRest`         | `array<vec4<f32>>` | triangle  | inverse rest matrix `a, b, c, d`                                       |
+| `stretchCompliance`   | `array<vec4<f32>>` | triangle  | warp, weft, shear compliance / area; damping                           |
+| `bendIndices`         | `array<vec4<u32>>` | edge      | `p0, p1, p2, p3`, in color order                                       |
+| `bendRest`            | `array<vec4<f32>>` | edge      | rest angle in `x`                                                      |
+| `bendCompliance`      | `array<vec4<f32>>` | edge      | compliance / weight; damping                                           |
+| `bendLambda`          | `array<f32>`       | edge      | the hinge's multiplier over a substep's passes                         |
+| `params`              | uniform `Params`   | substep   | gravity, substep, wind, gustiness, counts, time                        |
+| `ranges`              | uniform `Range`    | color     | first constraint, count, first-pass flag                               |
+| `colliders`           | uniform, 64 × 80 B | collider  | kind, friction, radius; pose at both frame ends                        |
+| `restState`           | `array<vec4<f32>>` | vertex    | rest position (pairs touching at rest are skipped)                     |
+| `selfCloth`           | `array<u32>`       | vertex    | its cloth + 1 if it self-collides, else 0                              |
+| `triangleBoundary`    | `array<u32>`       | triangle  | which of its edges are on the boundary (3 bits)                        |
+| `grid`                | `array<u32>`       | —         | sorted (bucket, triangle) pairs, then each bucket's first index        |
+| `candidates`          | `array<u32>`       | vertex×33 | candidate count, then up to 32 triangles                               |
+| `selfDelta`           | `array<vec4<f32>>` | vertex    | this substep's self-collision correction                               |
+| `selfSteps`           | uniform `SelfStep` | pass      | cell size, reach, hash mask, sort length; look-ahead time or sort step |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
 Veil's shaders use no atomics at all: WebKit's Metal backend miscompiles
@@ -64,11 +71,19 @@ compute pass:
 
 ```
 for each substep:
+  every 5th, from the first (self-collision search):
+    selfKeys        one thread per triangle   centroid → grid bucket, as (bucket, triangle)
+    selfSortLocal   one workgroup per 512     bitonic sort inside blocks of 512 pairs
+    selfSort        one thread per pair       a bitonic step across blocks (and selfSortLocal
+                                              to finish each run size)
+    selfCells       one thread per pair       where each bucket starts
+    selfCandidates  32 threads per vertex     one per cell of 27; nearest 8 each, 32 in all
   aero         one thread per triangle      relative wind, drag and lift → force
   predict      one thread per vertex        save prev; v += h·(g + w·Σforce/3); x += h·v
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
   bend         one dispatch per color       dihedral angle (one thread per inner edge), ×bendIterations
-  collide      one thread per vertex        leash to the nearest pin; colliders, friction
+  selfCollide  one thread per vertex        push out of candidate triangles → selfDelta
+  collide      one thread per vertex        + selfDelta; leash to the nearest pin; colliders, friction
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals
 ```
@@ -76,7 +91,18 @@ output         one thread per vertex        packed positions, area-weighted norm
 and submits it. Dispatches within one pass run in order, each seeing the previous one's writes. At
 cloth sizes (thousands of vertices) the GPU is limited by how many dispatches it runs, not by the
 arithmetic in each, so the diagnostics overlay (`?debug` in the demo) counts dispatches per frame:
-about 300 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measurements).
+about 300 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measurements), plus
+about 30 for self-collision (two searches of about 14 dispatches, at a few thousand triangles, and
+one `selfCollide` per substep).
+
+The self-collision search needs no atomics either. Buckets aren't filled as lists (that would need
+atomic counters); the pairs are sorted so each bucket's triangles sit together, and `selfCells`
+writes each bucket's first index. It never clears the table: a reader trusts a start only if the
+pair there has that bucket and the pair before it doesn't, so a stale entry from an earlier search
+is simply ignored. `selfCandidates` gives each vertex 32 threads, one per neighboring cell, which
+keep their nearest hits in workgroup memory for one of them to merge: a single thread scanning all
+27 cells waited on memory so long that the search took a millisecond for 1,400 vertices; split, it
+takes a fraction of that.
 
 ## Rendering without a CPU round trip
 

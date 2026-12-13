@@ -1,6 +1,6 @@
 import { expect, openDemo, test } from './fixtures';
 
-for (const scene of ['square', 'flag', 'drape', 'rail']) {
+for (const scene of ['square', 'flag', 'drape', 'rail', 'skirt']) {
   test(`renders the ${scene} scene on WebGPU`, async ({ page }) => {
     await openDemo(page, scene, 60);
     await expect.poll(() => page.evaluate(() => window.veil?.fps ?? 0)).toBeGreaterThan(20);

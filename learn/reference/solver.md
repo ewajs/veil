@@ -12,7 +12,9 @@ tests check that the two agree.
    making it jump.
 2. Split it into $n = \lceil \text{frameDt} / \text{substepDt} \rceil$ equal substeps of
    $h = \text{frameDt}/n$ (`planSubsteps`; default `substepDt` 1/600 s).
-3. Run each substep (below), then write the packed output positions and normals once.
+3. Run each substep (below), then write the packed output positions and normals once. Before
+   substeps 0, 5, 10, … the self-collision candidates are found again (see
+   [Self-collision](#self-collision)), when any cloth of the world self-collides.
 
 ## A substep
 
@@ -22,8 +24,10 @@ tests check that the two agree.
 | 2   | `predict`           | one per vertex     | save `prev`; gather air forces; integrate; move       |
 | 3   | `stretch` per color | one per triangle   | warp, weft and shear constraints, in that order       |
 | 4   | `bend` per color    | one per inner edge | dihedral angle constraint (`bendIterations` times)    |
-| 5   | `collide`           | one per vertex     | long-range attachment, then colliders with friction   |
-| 6   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
+| 5   | `selfCollide`       | one per vertex     | correction against its candidate triangles            |
+| 6   | `collide`           | one per vertex     | self-collision correction, long-range attachment,     |
+|     |                     |                    | then colliders with friction                          |
+| 7   | `velocities`        | one per vertex     | velocity from the displacement, with damping          |
 
 ### Predict
 
@@ -93,10 +97,23 @@ Compliance $1/(B\,w\,\bar s)$ with $w = |\mathbf{e}|^2/(A_A + A_B)$ and $\bar s$
 each hinge accumulates its multiplier $\lambda$ (zeroed on the first pass) as in XPBD's iterated form:
 the numerator gains $-\tilde\alpha\lambda$.
 
+### Self-collision
+
+Every vertex of a self-colliding cloth keeps its cloth's thickness $h$ from every candidate
+triangle (any cloth's that self-collides, not its own): it is pushed to the side it was on at the
+start of the substep, by its share $w/(w+\bar w)$ of the gap, with Coulomb friction against the
+triangle's motion; the corrections of all touching triangles are averaged and capped at 1 cm, into
+`selfDelta`. The search, every 5 substeps: hash the triangles by center into cells of side
+$h_\text{max} + 3\text{ cm} + 1.25R$, bitonic-sort the (bucket, triangle) pairs, mark each bucket's
+start, then keep each vertex's 32 nearest triangles (8 per cell at most) within its thickness plus
+0.5 cm plus 1.5 times how far the two can close in before the next search. The formulas are in
+[Self-collision](../guide/self-collision#the-precise-version).
+
 ### Collide
 
 One thread per vertex, each writing only itself:
 
+0. **Self-collision**: add the vertex's `selfDelta` (zero without self-collision).
 1. **Long-range attachment** (Kim et al. 2012): if the vertex is farther from its anchor
    $\mathbf{x}_a$ (its nearest pin along the mesh, found at load by multi-source Dijkstra) than
    $L = d(1+s)$, with $d$ the rest path length and $s$ the slack, move it to distance $L$ along
@@ -129,7 +146,12 @@ vertex gathering the unnormalized normals of its triangles through the vertex �
   2 s within 10 µm, also in gusty wind (`e2e/agreement.e2e.ts`). Through contact (a cloth landing
   on a ball, a towel dragged over a rail) the mean distance stays under 0.1 mm, but the odd vertex
   differs by millimeters: contact is a branch (in or out, stick or slide), and rounding can send a
-  vertex down the other one.
+  vertex down the other one. A skirt in a breeze agrees to 0.08 mm mean after 0.25 s through
+  self-contact; over a second it diverges like any chaotic motion, and both pass through themselves
+  about as little (5 to 40 crossing edges against about 500 without self-collision).
+- **Self-collision.** Points against triangles only: two edges can cross with no point near a
+  triangle (brief pokes of a millimeter at hems), folds tighter than a triangle can cross, and
+  layers closing faster than about 3.5 m/s can be missed.
 - **Convergence.** With one iteration per substep, constraints stiffer than a single pass can
   reach come out softer. The hem of a 1 m cloth hanging from its top edge sags 2.8 cm at 300
   substeps/s, 0.8 cm at 600 and 0.2 cm at 1200 (true value: under 1 mm). Very stiff bending on fine

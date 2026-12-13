@@ -170,7 +170,11 @@ async function main(): Promise<void> {
     }
     props.clear();
     const s = SCENES[id]();
-    const cloth = world.addCloth({ ...s.cloth, material: material(fabricUi) });
+    const cloth = world.addCloth({
+      ...s.cloth,
+      material: material(fabricUi),
+      selfCollision: ui.selfCollision,
+    });
     const binding = new ClothBinding(renderer, world, cloth, s.cloth, fabric);
     scene.add(binding.mesh);
     for (const c of colliders) world.removeCollider(c);
@@ -191,7 +195,12 @@ async function main(): Promise<void> {
     }
   };
 
-  const ui = { scene: sceneFromUrl(location.search), paused: false, reset: () => {} };
+  const ui = {
+    scene: sceneFromUrl(location.search),
+    paused: false,
+    selfCollision: !search.has('noself'),
+    reset: () => {},
+  };
   const wind = { ...SCENES[ui.scene]().wind };
   const applyWind = () => world.setWind(windSpec(wind));
   load(ui.scene);
@@ -210,6 +219,10 @@ async function main(): Promise<void> {
     });
   gui.add(ui, 'paused').name('Pause');
   gui.add(ui, 'reset').name('Reset');
+  gui
+    .add(ui, 'selfCollision')
+    .name('Self-collision')
+    .onChange(() => current && load(current.scene.id));
   windFolder.add(wind, 'speed', 0, 12, 0.1).name('Speed (m/s)').onChange(applyWind);
   windFolder.add(wind, 'direction', -180, 180, 1).name('Direction (°)').onChange(applyWind);
   windFolder.add(wind, 'gustiness', 0, 1, 0.01).name('Gustiness').onChange(applyWind);

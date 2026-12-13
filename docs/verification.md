@@ -3,6 +3,57 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Milestone 4: self-collision (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+### Does it keep layers apart
+
+Crossing edges (an edge passing through a triangle it doesn't touch, the count Cloth's gate uses):
+
+| Scene                                              | Without | CPU with | GPU with |
+| -------------------------------------------------- | ------: | -------: | -------: |
+| Skirt, 1,392 vertices, 3 m/s gusty wind, after 1 s |     496 |       20 |        5 |
+| Skirt, 760 vertices, 2.5 m/s gusty, worst over 1 s |     385 |      ≤14 |          |
+| Learning site's small skirts, worst over 1.5 s     |      86 |        4 |          |
+
+What remains are pokes of a millimeter at the hems, gone within a substep or two: an edge slipping
+past a hem's edge, which points against triangles can't see. A sheet dropped on another rests on it
+at 5.8 mm, two thicknesses above the floor (`test/selfCollision.test.ts`). Folds tighter than a
+triangle can still cross (a strip crumpling onto a floor at 2 m/s: no better than without).
+
+### GPU against the CPU reference (`e2e/agreement.e2e.ts`)
+
+| Scene                           | Horizon | Largest difference | Mean difference |
+| ------------------------------- | ------- | ------------------ | --------------- |
+| Skirt in gusty wind, in contact | 0.25 s  | 1.4 mm             | 0.08 mm         |
+
+Earlier scenes unchanged (they run with self-collision on now). Over 1 s the skirt diverges like any
+chaotic motion with contact branches (mean 1.5 cm), so the test compares crossing counts instead.
+
+### Frame cost (`e2e/timing.e2e.ts`)
+
+Square cloth hanging in a gusty 3 m/s wind, 60 Hz frames:
+
+| Cloth     | Vertices | Without (ms) | With (ms) | Dispatches without / with |
+| --------- | -------: | -----------: | --------: | ------------------------: |
+| 20 × 20   |      441 |         1.56 |      1.80 |                 291 / 313 |
+| 40 × 40   |    1,681 |         1.73 |      2.30 |                 301 / 337 |
+| 80 × 80   |    6,561 |         1.96 |      5.24 |                 301 / 359 |
+| 160 × 160 |   25,921 |         3.44 |      40.0 |                 301 / 389 |
+
+The skirt demo scene: 1.9 ms without, 3.0 ms with. The search looks up to 3 cm ahead whatever the
+mesh, so on fine meshes each vertex scans many more triangles (about 760 at 6 mm): garment meshes
+of a few thousand vertices are fine, very fine meshes need work (milestone 6). The first version of
+the candidate search ran one thread per vertex over all 27 cells and took 4.3 ms on the skirt;
+splitting it over 32 threads per vertex brought it to 3.0.
+
+### Demo and learning site, checked by eye
+
+The new skirt scene (`?scene=skirt`) leans and folds in a 1.2 m/s breeze without passing through
+itself, at 112 fps; the panel's self-collision checkbox shows the difference. The learning site's
+chapter 11 explorer runs both small skirts on the CPU in the page (about 17 ms per frame in node).
+
 ## Bending per region and extra bending passes (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

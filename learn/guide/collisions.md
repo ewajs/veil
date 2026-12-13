@@ -63,9 +63,7 @@ A collider can move: the demo's adapter will move it with a character's arm, and
 
 ## What it doesn't do (yet)
 
-- **Self-collision**: the cloth passes through itself. Folds that should stack cross over instead.
-  It comes in milestone 4.
-- **Cloth against cloth**: two cloths of a world pass through each other. Same milestone.
+- **The cloth against itself**, and against other cloths: that is self-collision, chapter 11.
 - **Tunneling**: only positions are checked, not the path between them. With 600 substeps per
   second, a vertex at 5 m/s moves under a centimeter per substep, so a 3 cm rail is safe. A
   millimeter-thin collider would not be.

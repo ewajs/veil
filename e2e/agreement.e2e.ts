@@ -73,4 +73,41 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.cpuMoved).toBeGreaterThan(0.005);
     expect(r.maxError).toBeLessThan(5e-4);
   });
+
+  test('skirt in a breeze, through self-contact: same positions', async ({ page }) => {
+    await openHarness(page);
+    // A quarter second: the wind has pressed the front against the back, so contacts are acting.
+    const r = await page.evaluate(() =>
+      window.harness!.compare('skirt', 15, 1 / 60, {
+        wind: { velocity: [3, 0, 0], gustiness: 0.6 },
+      }),
+    );
+    console.log('[agreement] skirt 0.25 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.05);
+    // Contact branches, as for colliders (see the drape test). Measured: mean 0.08 mm, max 1.4 mm.
+    expect(r.meanError).toBeLessThan(5e-4);
+    expect(r.maxError).toBeLessThan(1e-2);
+  });
+
+  test('skirt in a breeze, one second: the GPU keeps it out of itself too', async ({ page }) => {
+    await openHarness(page);
+    const run = (selfCollision: boolean) =>
+      page.evaluate(
+        (self) =>
+          window.harness!.compare('skirt', 60, 1 / 60, {
+            wind: { velocity: [3, 0, 0], gustiness: 0.6 },
+            selfCollision: self,
+            crossings: true,
+          }),
+        selfCollision,
+      );
+    const on = await run(true);
+    const off = await run(false);
+    console.log('[agreement] skirt 1 s', JSON.stringify(on));
+    console.log('[agreement] skirt 1 s, self-collision off', JSON.stringify(off));
+    // Chaotic over a second, so compare what matters: how much it passes through itself.
+    expect(off.gpuCrossings).toBeGreaterThan(150);
+    expect(on.gpuCrossings).toBeLessThan(Math.max(40, 2 * on.cpuCrossings));
+    expect(Math.abs(on.cpuMeanY - on.gpuMeanY)).toBeLessThan(0.01);
+  });
 });

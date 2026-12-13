@@ -1,7 +1,7 @@
 import { createGrid, type ClothSpec, type ColliderSpec, type Vec3, type WindSpec } from '../src';
 
 /** Ids of the demo scenes, also used in the URL (`?scene=flag`). */
-export type SceneId = 'square' | 'flag' | 'drape' | 'rail';
+export type SceneId = 'square' | 'flag' | 'drape' | 'rail' | 'skirt';
 
 /** A demo scene: one cloth, what it is shown with, and where the camera looks from. */
 export interface DemoScene {
@@ -9,8 +9,8 @@ export interface DemoScene {
   readonly id: SceneId;
   /** Name in the panel. */
   readonly label: string;
-  /** The cloth, with UVs for rendering. */
-  readonly cloth: ClothSpec & { readonly uvs: Float32Array };
+  /** The cloth (its UVs, when it has one per vertex, are also used for rendering). */
+  readonly cloth: ClothSpec;
   /** Solid shapes the cloth collides with (all drawn; the floor plane is drawn as the floor). */
   readonly colliders: readonly ColliderSpec[];
   /** Camera position and the point it orbits around. */
@@ -96,6 +96,42 @@ export const SCENES: Record<SceneId, () => DemoScene> = {
       colliders: [{ kind: 'capsule', a: [-0.6, 1.2, 0], b: [0.6, 1.2, 0], radius: 0.03 }, FLOOR],
       camera: { position: [1.4, 1.5, 1.8], target: [0, 0.9, 0] },
       wind: CALM,
+    };
+  },
+  skirt: () => {
+    // A tube of fabric hung by its waist from twelve points of a hoop: wind presses the front
+    // against the back, which only self-collision keeps apart.
+    const around = 48;
+    const rows = 28;
+    const [radius, top, length] = [0.2, 1.5, 0.7];
+    const positions = new Float32Array(3 * around * (rows + 1));
+    for (let j = 0; j <= rows; j++) {
+      for (let i = 0; i < around; i++) {
+        const a = (2 * Math.PI * i) / around;
+        positions.set(
+          [radius * Math.cos(a), top - (length * j) / rows, radius * Math.sin(a)],
+          3 * (j * around + i),
+        );
+      }
+    }
+    const triangles: number[] = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < around; i++) {
+        const a = j * around + i;
+        const b = j * around + ((i + 1) % around);
+        const [c, d] = [a + around, b + around];
+        if ((i + j) % 2) triangles.push(a, c, b, b, c, d);
+        else triangles.push(a, c, d, a, d, b);
+      }
+    }
+    const pinned = Uint32Array.from({ length: 12 }, (_, i) => (i * around) / 12);
+    return {
+      id: 'skirt',
+      label: 'Skirt in a breeze',
+      cloth: { positions, triangles: Uint32Array.from(triangles), pinned },
+      colliders: [FLOOR],
+      camera: { position: [1.1, 1.3, 1.4], target: [0, 1.15, 0] },
+      wind: { speed: 1.2, direction: 0, gustiness: 0.5 },
     };
   },
 };

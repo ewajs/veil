@@ -25,8 +25,8 @@ the precise version: a formula or two, and where to find it in the code.
    holds or slides.
 10. [Holding and grabbing](./holding): pins, the leashes that stop a hanging cloth from sagging,
     and dragging it with the mouse.
-
-The cloth colliding with itself comes next.
+11. [Self-collision](./self-collision): keeping a skirt's front out of its back, and finding which
+    of thousands of triangles are near each point.
 
 ## How to read it
 
