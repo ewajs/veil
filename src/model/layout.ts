@@ -1,4 +1,4 @@
-import type { ClothModel } from './cloth';
+import type { ClothModel, ConstraintSet } from './cloth';
 
 /**
  * Each cloth's first vertex sits at a multiple of this many vertices in the world's buffers. At
@@ -21,6 +21,23 @@ export interface ClothRange {
 }
 
 /**
+ * One kind of constraint for the whole world: every cloth's constraints of color `c` sit together in
+ * color run `c`, so one dispatch per color solves them all.
+ */
+export interface MergedConstraints {
+  /** Number of constraints. */
+  readonly count: number;
+  /** Four world vertex indices per constraint (unused slots 0), for `array<vec4<u32>>`. */
+  readonly indices: Uint32Array<ArrayBuffer>;
+  /** Four floats of rest data per constraint (see {@link ConstraintSet.rest}). */
+  readonly rest: Float32Array<ArrayBuffer>;
+  /** Four floats of compliance and damping per constraint (see {@link ConstraintSet.compliance}). */
+  readonly compliance: Float32Array<ArrayBuffer>;
+  /** Color `c` is constraints `colorStart[c] .. colorStart[c + 1]`. */
+  readonly colorStart: Uint32Array;
+}
+
+/**
  * Every cloth of a world merged into one set of structure-of-arrays buffers, so each simulation pass
  * is one GPU dispatch however many cloths there are. Indices are global (world vertex and triangle
  * numbers).
@@ -40,6 +57,43 @@ export interface WorldLayout {
   readonly vertexTriangleStart: Uint32Array;
   /** See {@link WorldLayout.vertexTriangleStart}. */
   readonly vertexTriangles: Uint32Array;
+  /** `[drag, lift, 0, 0]` per cloth, from its material (at least one entry, for GPU binding). */
+  readonly clothParams: Float32Array<ArrayBuffer>;
+  /** `[damping, 0, 0, 0]` per vertex, from its cloth's material (0 for padding). */
+  readonly vertexParams: Float32Array<ArrayBuffer>;
+  /** Stretch constraints of every cloth, merged by color. */
+  readonly stretch: MergedConstraints;
+  /** Bending constraints of every cloth, merged by color. */
+  readonly bend: MergedConstraints;
+}
+
+/** Merges one kind of constraint of every cloth by color, offsetting vertex indices. */
+function mergeConstraints(
+  sets: readonly ConstraintSet[],
+  ranges: readonly ClothRange[],
+): MergedConstraints {
+  const count = sets.reduce((n, s) => n + s.count, 0);
+  const colors = Math.max(0, ...sets.map((s) => s.colorStart.length - 1));
+  const indices = new Uint32Array(4 * count);
+  const rest = new Float32Array(4 * count);
+  const compliance = new Float32Array(4 * count);
+  const colorStart = new Uint32Array(colors + 1);
+  let n = 0;
+  for (let c = 0; c < colors; c++) {
+    colorStart[c] = n;
+    sets.forEach((set, cloth) => {
+      if (c + 1 >= set.colorStart.length) return;
+      const v0 = ranges[cloth].vertexStart;
+      for (let k = set.colorStart[c]; k < set.colorStart[c + 1]; k++, n++) {
+        for (let a = 0; a < set.arity; a++)
+          indices[4 * n + a] = v0 + set.indices[set.arity * k + a];
+        rest.set(set.rest.subarray(4 * k, 4 * k + 4), 4 * n);
+        compliance.set(set.compliance.subarray(4 * k, 4 * k + 4), 4 * n);
+      }
+    });
+  }
+  colorStart[colors] = n;
+  return { count, indices, rest, compliance, colorStart };
 }
 
 /** Rounds `n` up to a multiple of `step`. */
@@ -64,6 +118,9 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
   }
 
   const restState = new Float32Array(4 * vertexCount);
+  const vertexParams = new Float32Array(4 * vertexCount);
+  const clothParams = new Float32Array(4 * Math.max(1, models.length));
+  models.forEach((m, c) => clothParams.set([m.material.drag, m.material.lift], 4 * c));
   const triangles = new Uint32Array(4 * triangleCount);
   const vertexTriangleStart = new Uint32Array(vertexCount + 1);
   const vertexTriangles = new Uint32Array(3 * triangleCount);
@@ -73,6 +130,7 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
     for (let v = 0; v < m.vertexCount; v++) {
       restState.set(m.restPositions.subarray(3 * v, 3 * v + 3), 4 * (v0 + v));
       restState[4 * (v0 + v) + 3] = m.invMass[v];
+      vertexParams[4 * (v0 + v)] = m.material.damping;
     }
     for (let t = 0; t < m.triangleCount; t++) {
       for (let k = 0; k < 3; k++) triangles[4 * (t0 + t) + k] = v0 + m.triangles[3 * t + k];
@@ -107,5 +165,15 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
     triangles,
     vertexTriangleStart,
     vertexTriangles,
+    vertexParams,
+    clothParams,
+    stretch: mergeConstraints(
+      models.map((m) => m.stretch),
+      ranges,
+    ),
+    bend: mergeConstraints(
+      models.map((m) => m.bend),
+      ranges,
+    ),
   };
 }

@@ -1,7 +1,7 @@
 import type { Vec3 } from '../types';
 
 /** Size of `Params` in `common.wgsl`, bytes. */
-export const PARAMS_SIZE = 32;
+export const PARAMS_SIZE = 48;
 
 /** One substep's values for the `Params` uniform. */
 export interface ParamsValues {
@@ -15,6 +15,10 @@ export interface ParamsValues {
   readonly triangleCount: number;
   /** Simulated time at the start of the substep, seconds. */
   readonly time: number;
+  /** Mean wind velocity, m/s. */
+  readonly wind: Vec3;
+  /** Wind gustiness, 0 to 1. */
+  readonly gustiness: number;
 }
 
 /**
@@ -28,8 +32,12 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   f[1] = v.gravity[1];
   f[2] = v.gravity[2];
   f[3] = v.dt;
-  u[4] = v.vertexCount;
-  u[5] = v.triangleCount;
-  f[6] = v.time;
-  f[7] = 0;
+  f[4] = v.wind[0];
+  f[5] = v.wind[1];
+  f[6] = v.wind[2];
+  f[7] = v.gustiness;
+  u[8] = v.vertexCount;
+  u[9] = v.triangleCount;
+  f[10] = v.time;
+  f[11] = 0;
 }

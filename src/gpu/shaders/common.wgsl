@@ -1,12 +1,41 @@
 // Shared by every kernel: prepended to each shader's source (see src/gpu/pipelines.ts), after the
-// generated constants (WORKGROUP_SIZE).
+// generated constants and functions (WORKGROUP_SIZE, AIR_DENSITY, the wind's gust sum): see
+// `kernelSource` in src/gpu/pipelines.ts.
 
 // One substep's parameters. Packed by `writeParams` in src/gpu/params.ts: keep the two in step.
 struct Params {
   gravity: vec3<f32>,
   dt: f32,
+  wind: vec3<f32>,
+  gustiness: f32,
   vertexCount: u32,
   triangleCount: u32,
   time: f32,
   _pad: f32,
+}
+
+// Which constraints one dispatch solves: one color run.
+struct Range {
+  start: u32,
+  count: u32,
+  _pad0: u32,
+  _pad1: u32,
+}
+
+const TAU: f32 = 6.283185307179586;
+
+// Air velocity at point `p`, time `t`. GPU twin of `windAt` in src/sim/wind.ts.
+fn windAt(p: vec3<f32>, t: f32) -> vec3<f32> {
+  let speed = length(params.wind);
+  if (speed == 0.0) {
+    return vec3<f32>(0.0);
+  }
+  let d = params.wind / speed;
+  let phase = t - dot(p, d) / max(speed, MIN_GUST_SPEED);
+  let factor = 1.0 + params.gustiness * gustSum(phase);
+  var side = vec2<f32>(-d.z, d.x);
+  let slen = length(side);
+  side = select(vec2<f32>(1.0, 0.0), side / slen, slen >= 1e-6);
+  let swirl = speed * params.gustiness * SWIRL_STRENGTH * sin(TAU * SWIRL_FREQUENCY * phase + 0.7);
+  return vec3<f32>(params.wind.x * factor + side.x * swirl, params.wind.y * factor, params.wind.z * factor + side.y * swirl);
 }

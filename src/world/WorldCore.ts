@@ -8,6 +8,7 @@ import {
   type ClothHandle,
   type ClothSpec,
   type Vec3,
+  type WindSpec,
   type WorldOptions,
 } from '../types';
 
@@ -46,6 +47,8 @@ export abstract class WorldCore {
   protected layout: WorldLayout = buildLayout([]);
   /** Simulated time since the world was created, seconds. */
   protected time = 0;
+  /** The current wind, gustiness filled in. */
+  protected wind: Required<WindSpec> = { velocity: [0, 0, 0], gustiness: 0 };
   #cloths: ClothEntry[] = [];
   #nextId = 1;
 
@@ -84,6 +87,18 @@ export abstract class WorldCore {
   removeCloth(cloth: ClothHandle): void {
     const rest = this.#cloths.filter((e) => e.handle.id !== cloth.id);
     if (rest.length !== this.#cloths.length) this.#relayout(rest);
+  }
+
+  /**
+   * Sets the wind. Cheap: call it every frame to change it smoothly. `{ velocity: [0, 0, 0] }` is
+   * still air, which still slows the cloth down (air drag).
+   */
+  setWind(wind: WindSpec): void {
+    const gustiness = wind.gustiness ?? 0;
+    if (!wind.velocity.every(Number.isFinite))
+      throw new Error('[veil] wind velocity must be finite');
+    if (!(gustiness >= 0 && gustiness <= 1)) throw new Error('[veil] gustiness must be in [0, 1]');
+    this.wind = { velocity: [...wind.velocity], gustiness };
   }
 
   /** Puts a cloth back in its rest shape, at rest. */

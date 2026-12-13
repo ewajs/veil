@@ -13,17 +13,23 @@ the precise version: a formula or two, and where to find it in the code.
 1. [What a cloth simulator does](./simulation): points, triangles, mass, and what "simulate" means.
 2. [Stepping through time](./time-steps): how a computer moves things forward in small jumps, and
    why the order of two lines of code decides whether energy appears from nowhere.
+3. [Keeping fabric together](./constraints): why stiff springs explode, and how position-based
+   dynamics, XPBD and small steps avoid it.
+4. [Woven fabric](./fabric): warp, weft and bias, and why a bias cut hangs differently.
+5. [Bending](./bending): hinges between triangles, and what makes satin look like satin.
+6. [Coming to rest](./rest): where the energy goes, and why it must only go down.
+7. [Wind](./wind): drag and lift on every triangle, and gusts that travel.
+8. [Solving in parallel](./parallel): how the graphics card solves thousands of constraints at
+   once, and what a frame costs.
 
-More chapters arrive as the solver grows: springs and why stiff ones explode, position-based
-dynamics, XPBD and compliance, small steps, energy and rest, woven fabric (warp, weft, bias),
-bending, the GPU and graph coloring, wind, collisions.
+Collisions and grabbing the cloth come next.
 
 ## How to read it
 
 - Read in order the first time; later chapters lean on earlier ones.
 - Play with every explorer. Most ideas here are easier to see than to read.
 - The math blocks are optional on a first read. The words around them say the same thing.
-- The [Reference](../reference/gpu) is for when you want the exact details: what each GPU kernel
+- The [Reference](../reference/solver) is for when you want the exact details: what each GPU kernel
   does, what each parameter means, which paper each idea comes from.
 - The [API reference](/../api/) documents every function and type in the code.
 

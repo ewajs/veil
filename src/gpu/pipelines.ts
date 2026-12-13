@@ -1,13 +1,21 @@
+import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
+import { AIR_DENSITY } from '../types';
+import aero from './shaders/aero.wgsl?raw';
+import bend from './shaders/bend.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import output from './shaders/output.wgsl?raw';
 import predict from './shaders/predict.wgsl?raw';
+import stretch from './shaders/stretch.wgsl?raw';
 import velocities from './shaders/velocities.wgsl?raw';
 
 /** Threads per workgroup in every kernel. 64 is a safe default on desktop and mobile GPUs. */
 export const WORKGROUP_SIZE = 64;
 
-/** How a kernel sees one binding. The first binding of every kernel is the `Params` uniform. */
-export type BindingKind = 'params' | 'storage' | 'read-only-storage';
+/**
+ * How a kernel sees one binding. The first binding of every kernel is the `Params` uniform; constraint
+ * kernels take a `Range` uniform second. Both take a dynamic offset.
+ */
+export type BindingKind = 'params' | 'range' | 'storage' | 'read-only-storage';
 
 /** A compute kernel: its WGSL source (without the shared header) and its bindings, in order. */
 export interface KernelSpec {
@@ -31,15 +39,61 @@ export interface Kernel {
 
 /** Every kernel the world runs. */
 export const KERNELS = {
+  aero: {
+    label: 'aero',
+    source: aero,
+    bindings: [
+      'params',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+    ],
+  },
   predict: {
     label: 'predict',
     source: predict,
-    bindings: ['params', 'storage', 'storage', 'storage'],
+    bindings: [
+      'params',
+      'storage',
+      'storage',
+      'storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+    ],
+  },
+  stretch: {
+    label: 'stretch',
+    source: stretch,
+    bindings: [
+      'params',
+      'range',
+      'storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+    ],
+  },
+  bend: {
+    label: 'bend',
+    source: bend,
+    bindings: [
+      'params',
+      'range',
+      'storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+    ],
   },
   velocities: {
     label: 'velocities',
     source: velocities,
-    bindings: ['params', 'read-only-storage', 'read-only-storage', 'storage'],
+    bindings: ['params', 'read-only-storage', 'read-only-storage', 'storage', 'read-only-storage'],
   },
   output: {
     label: 'output',
@@ -59,9 +113,33 @@ export const KERNELS = {
 /** Name of a kernel in {@link KERNELS}. */
 export type KernelName = keyof typeof KERNELS;
 
+/** A number as a WGSL `f32` literal. */
+function f32(v: number): string {
+  const s = String(v);
+  return /[.e]/.test(s) ? s : `${s}.0`;
+}
+
+/**
+ * Constants and functions generated from the TypeScript side, so the CPU and GPU share one source of
+ * truth for them: the workgroup size, air density and the wind's gust table (src/sim/wind.ts).
+ */
+function generatedHeader(): string {
+  const gust = GUSTS.map(
+    (g) => `${f32(g.weight)} * sin(TAU * ${f32(g.frequency)} * phase + ${f32(g.phase)})`,
+  ).join(' + ');
+  return [
+    `const WORKGROUP_SIZE: u32 = ${WORKGROUP_SIZE}u;`,
+    `const AIR_DENSITY: f32 = ${f32(AIR_DENSITY)};`,
+    `const MIN_GUST_SPEED: f32 = ${f32(MIN_GUST_SPEED)};`,
+    `const SWIRL_FREQUENCY: f32 = ${f32(SWIRL_FREQUENCY)};`,
+    `const SWIRL_STRENGTH: f32 = ${f32(SWIRL_STRENGTH)};`,
+    `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,
+  ].join('\n');
+}
+
 /** The full WGSL source of a kernel: generated constants, the shared header, then its own code. */
 export function kernelSource(spec: KernelSpec): string {
-  return `const WORKGROUP_SIZE: u32 = ${WORKGROUP_SIZE}u;\n${common}\n${spec.source}`;
+  return `${generatedHeader()}\n${common}\n${spec.source}`;
 }
 
 /** Compiles one kernel. The `Params` uniform takes a dynamic offset (one slot per substep). */
@@ -72,7 +150,7 @@ export async function compileKernel(device: GPUDevice, spec: KernelSpec): Promis
       binding,
       visibility: GPUShaderStage.COMPUTE,
       buffer:
-        kind === 'params'
+        kind === 'params' || kind === 'range'
           ? { type: 'uniform', hasDynamicOffset: true }
           : { type: kind === 'storage' ? 'storage' : 'read-only-storage' },
     })),

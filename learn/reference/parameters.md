@@ -1,0 +1,63 @@
+# Parameters
+
+Every number you can give Veil, with its unit, its default and a sense of scale. SI units
+throughout. The [API reference](/../api/) has the same in the types' documentation.
+
+## Material
+
+Given per cloth (`addCloth({ ..., material })`); anything left out takes the default.
+
+| Field             | Unit    | Default    | What it is                                            | Typical                                         |
+| ----------------- | ------- | ---------- | ----------------------------------------------------- | ----------------------------------------------- |
+| `density`         | kg/m²   | 0.1        | mass per square meter                                 | chiffon 0.03, satin 0.1, cotton 0.15, denim 0.4 |
+| `warpCompliance`  | m/N     | 1/2000     | give along the warp: 1 / membrane stiffness           | woven 1/5000 – 1/500; knits much softer         |
+| `weftCompliance`  | m/N     | 1/2000     | give along the weft                                   | as warp, often a little softer                  |
+| `shearCompliance` | m/N     | 1/20       | give on the bias (squares skewing into diamonds)      | 1/200 (firm) – 1 (very drapey)                  |
+| `bendCompliance`  | 1/(N·m) | 1/(5·10⁻⁶) | 1 / bending stiffness                                 | satin 1/10⁻⁶, cotton 1/10⁻⁵, denim 1/10⁻⁴       |
+| `internalDamping` | s       | 0.0005     | constraint damping time (quiets jitter, keeps swings) | 0 – 0.002                                       |
+| `damping`         | 1/s     | 0.3        | velocity damping (stands in for fiber friction)       | 0.1 (lively) – 2 (heavy, quickly still)         |
+| `drag`            |         | 1          | aerodynamic drag coefficient                          | 0.8 – 1.3                                       |
+| `lift`            |         | 0.5        | aerodynamic lift coefficient                          | 0 – 1                                           |
+| `grainAngle`      | rad     | 0          | warp direction from the UV v axis, towards +u         | 0 straight grain, π/4 bias                      |
+
+Stiffness is entered as compliance (its inverse) because that's what XPBD takes, and because 0
+then means "rigid" cleanly. Stretch compliances are per unit of fabric, not per triangle: Veil divides
+them by each triangle's area, and scales bending by each hinge's weight, so the same material looks
+the same at any mesh resolution.
+
+Bending stiffness is the parameter that most tells fabrics apart visually. Its **bending length**
+$\sqrt[3]{B/(\rho g)}$ with density $\rho$ is a useful check: about 1 cm for satin, 2 cm for
+cotton, 5 cm for denim. Stiff bending on fine meshes has a limit; see
+[Bending](../guide/bending#the-limit-of-one-pass-per-substep).
+
+## Cloth
+
+| Field         | What it is                                                                           |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `positions`   | rest positions, meters, `[x, y, z]` per vertex, a welded mesh                        |
+| `triangles`   | three vertex indices per triangle, counter-clockwise from the front                  |
+| `pinned`      | vertices held in place                                                               |
+| `uvs`         | pattern coordinates: warp along +v, weft along +u; per vertex or per triangle corner |
+| `restBending` | `'flat'` (default): bend back to flat; `'mesh'`: keep the rest mesh's angles         |
+
+## World
+
+| Option       | Unit | Default         | What it is                                                     |
+| ------------ | ---- | --------------- | -------------------------------------------------------------- |
+| `substepDt`  | s    | 1/600           | longest substep; a frame runs as many equal substeps as needed |
+| `maxFrameDt` | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
+| `gravity`    | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
+
+Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
+meshes) at a proportional cost.
+
+## Wind
+
+`world.setWind({ velocity, gustiness })`, for the whole world:
+
+| Field       | Unit | Default     | What it is                                                     |
+| ----------- | ---- | ----------- | -------------------------------------------------------------- |
+| `velocity`  | m/s  | `[0, 0, 0]` | mean air velocity; a light breeze is 2–3 m/s, a fresh one 8–10 |
+| `gustiness` |      | 0           | 0 steady, 1 swinging between calm and twice the mean           |
+
+Air density is fixed at 1.225 kg/m³ (`AIR_DENSITY`).

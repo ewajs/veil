@@ -55,7 +55,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   corner (a welded tube's UVs jump at the seam, so per-vertex UVs can't express it) and
   `material.grainAngle` (bias cut is 45°). No UVs means isotropic.
 - **Bending as a dihedral angle constraint**, with Bridson et al. 2003's robust gradients and the
-  Discrete Shells weight `3|e|² / (A₁ + A₂)` (Grinspun et al. 2003) for resolution independence. Rest
+  Discrete Shells weight (Grinspun et al. 2003) for resolution independence, as `|e|² / (A₁ + A₂)`
+  (without its factor 3, so `B` is the plate's N·m; checked on rolled cylinders). Rest
   angle 0 by default (bend towards flat; Jolt "remembered" its cut shape otherwise), or from the rest
   mesh on request. Isometric bending (Bergou et al. 2006) is the fallback if bending turns out to be
   the bottleneck.
@@ -65,8 +66,14 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
 - **Parallel solve by graph coloring** (greedy, on the CPU at load; constraints reordered so each
   color is a contiguous range; one dispatch per color, all in one compute pass). It keeps exact
   Gauss–Seidel XPBD semantics, is deterministic (the CPU reference runs the same order) and needs no
-  atomics. Jacobi (vertex-gather, no atomics) is measured against it in milestone 2. At our mesh
-  sizes the GPU is bound by dispatch latency, not arithmetic: measure dispatches per frame.
+  atomics. At our mesh sizes the GPU is bound by dispatch latency, not arithmetic: measure dispatches
+  per frame. Measured in milestone 2 (M1 Pro): ~290 dispatches and 1.3 ms per 60 Hz frame at 1.7k
+  vertices, ~4 µs per dispatch; one dispatch per kind (the floor for Jacobi) would save ≤ 1 ms, so
+  coloring stays (revisit on phones). `EXPERIMENTS.oneDispatchPerKind` in `GpuWorld.ts` reruns it.
+- **Known limit: one iteration per substep can't make fine meshes stiff against bending.** A
+  12 cm strip droops alike at 2 cm and 1 cm triangles up to ~3·10⁻⁵ N·m; stiffer or finer, it comes
+  out softer. Fine for the target fabrics (10⁻⁷–10⁻⁵ N·m). If stiff fabrics are needed: more
+  substeps or extra bending passes, or multi-triangle bending.
 - **No atomics in shaders**, in particular no `atomicCompareExchangeWeak`: WebKit's Metal backend
   miscompiles it (see Cloth's `webkitShaderPatch.ts`). Scatter is done as gather (each vertex reads its
   triangles through a vertex→triangle CSR list).

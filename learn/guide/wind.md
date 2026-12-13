@@ -1,0 +1,82 @@
+# 7. Wind
+
+## A push isn't enough
+
+The simplest wind is a constant push: add a little sideways acceleration to every vertex, like a
+tilted gravity. The Cloth demo's breeze works that way. The cloth sways and billows, but it never
+**flaps**: every vertex is pushed the same, whichever way it faces and however it moves, so nothing
+makes one part of the fabric behave differently from another.
+
+Real wind acts on surfaces. A piece of fabric facing the wind catches it fully; one edge-on to the
+wind barely feels it; a piece already moving downwind as fast as the air feels nothing at all. Those
+differences, from one part of the cloth to the next, are what make a flag ripple.
+
+## Each triangle feels its own wind
+
+Veil computes the air's force on every triangle separately, from:
+
+- **its area**: more fabric, more force;
+- **its tilt**: how squarely it faces the air;
+- **the relative wind**: the air's velocity minus the triangle's own. A triangle swinging into the
+  wind feels a stronger one; a triangle moving with it, a weaker one. In still air, any motion meets
+  a headwind, which is the air drag from the last chapter.
+
+The force has two parts. **Drag** pushes along the relative wind: the air shoves the fabric
+downstream. **Lift** pushes across it, as on a kite or a sail: air hitting a tilted surface is
+deflected and pushes the surface sideways. Each triangle's force is shared among its three corners
+(each vertex gathers from its own triangles, so no two GPU threads write the same vertex).
+
+Veil does not simulate the air itself: a triangle doesn't shelter the ones behind it, and there are
+no swirling eddies trailing off the edges. That would take a fluid simulation, many times the cost
+of the cloth. Per-triangle forces are what real-time cloth uses (Keckeisen et al. 2004), and they
+are enough for billowing, fluttering edges and flapping.
+
+## Gusts that travel
+
+Real wind is never steady. Veil's wind has a mean velocity and a **gustiness** from 0 (steady) to 1
+(very gusty). The gusts are a few slow waves of different frequencies added together, so the
+pattern doesn't obviously repeat, plus a gentler sideways swirl. The waves travel _with_ the wind:
+the strength of the wind at a point depends on $t - \mathbf{x}\cdot\hat{\mathbf{d}}/c$, the time
+minus how long the air takes to get there. A gust reaches the pole of a flag first and its tip a
+moment later, so the cloth is pushed in a wave along its length.
+
+<WindExplorer />
+
+## The precise version
+
+For a triangle of area $A$, unit normal $\mathbf{n}$, and relative wind $\mathbf{u}$ (air velocity
+at its center minus the mean velocity of its corners) with direction $\hat{\mathbf{u}}$, Veil first
+flips $\mathbf{n}$ if needed so it faces downwind, $c = \mathbf{n}\cdot\hat{\mathbf{u}} \ge 0$. Then
+
+$$
+\mathbf{F}_\text{drag} = \tfrac{1}{2}\rho A |\mathbf{u}|^2\, c\, C_d\, \hat{\mathbf{u}},
+\qquad
+\mathbf{F}_\text{lift} = \tfrac{1}{2}\rho A |\mathbf{u}|^2\, c\, C_l\, (\mathbf{n} - c\,\hat{\mathbf{u}})
+$$
+
+with air density $\rho = 1.225$ kg/m³ and the material's drag and lift coefficients $C_d$, $C_l$.
+Drag is largest face-on ($c = 1$); lift, whose size goes as $c\sqrt{1 - c^2}$, is largest at 45°
+and zero both face-on and edge-on. Each corner gets a third.
+
+The air velocity at a point $\mathbf{x}$ and time $t$, for a mean wind $\mathbf{V}$ of speed $V$ and
+direction $\hat{\mathbf{d}}$, with gustiness $g$:
+
+$$
+\phi = t - \frac{\mathbf{x}\cdot\hat{\mathbf{d}}}{\max(V, 0.5)},
+\qquad
+\mathbf{w} = \mathbf{V}\Big(1 + g\sum_k a_k \sin(2\pi f_k \phi + \varphi_k)\Big)
++ \hat{\mathbf{s}}\, V g\, s \sin(2\pi f_s \phi + 0.7)
+$$
+
+where $\hat{\mathbf{s}}$ is horizontal and across the wind. The gust frequencies (0.21, 0.53 and
+1.17 Hz with weights 0.5, 0.3 and 0.2) and the swirl ($f_s$ = 0.37 Hz, $s$ = 0.35) are constants in
+`src/sim/wind.ts`; the GPU shader's copy is generated from them, so the two can't drift apart.
+
+::: details Where this lives in the code
+
+- `windAt` (`src/sim/wind.ts`) and its WGSL twin in `common.wgsl`.
+- `aeroForces` (`src/cpu/kernels.ts`) and `aero.wgsl`: one force per triangle.
+- `predict` and `predict.wgsl` gather each vertex's share before moving it.
+- `world.setWind({ velocity, gustiness })`; `Material.drag` and `Material.lift`.
+
+:::

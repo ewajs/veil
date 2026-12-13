@@ -1,14 +1,62 @@
 import GUI from 'lil-gui';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createWorld, setDebug, type ClothHandle, type GpuWorld } from '../src';
+import {
+  createWorld,
+  DEFAULT_MATERIAL,
+  setDebug,
+  type ClothHandle,
+  type GpuWorld,
+  type Material,
+} from '../src';
 import { ClothBinding, rendererDevice } from './binding';
-import { SCENES, sceneFromUrl, type DemoScene, type SceneId } from './scenes';
+import { SCENES, sceneFromUrl, windSpec, type DemoScene, type SceneId } from './scenes';
 
 /** Diagnostics overlay refresh period, milliseconds. */
 const DEBUG_REFRESH_MS = 500;
 /** Fabric color in the demo. */
 const FABRIC_COLOR = 0xc8536b;
+
+/**
+ * The fabric controls, in the units people think in: stiffnesses (N/m, N·m) rather than the
+ * compliances the solver takes, and the bending stiffness as a power of ten.
+ */
+interface FabricUi {
+  /** Areal density, g/m². */
+  density: number;
+  /** Warp and weft stiffness, N/m. */
+  stretch: number;
+  /** Shear stiffness, N/m. */
+  shear: number;
+  /** log₁₀ of the bending stiffness in N·m. */
+  bendingLog: number;
+  /** Velocity damping, 1/s. */
+  damping: number;
+  /** Grain angle, degrees (45 = bias cut). */
+  grain: number;
+}
+
+const DEFAULT_FABRIC: FabricUi = {
+  density: DEFAULT_MATERIAL.density * 1000,
+  stretch: 1 / DEFAULT_MATERIAL.warpCompliance,
+  shear: 1 / DEFAULT_MATERIAL.shearCompliance,
+  bendingLog: Math.log10(1 / DEFAULT_MATERIAL.bendCompliance),
+  damping: DEFAULT_MATERIAL.damping,
+  grain: 0,
+};
+
+/** The solver's material for the panel's fabric. */
+function material(f: FabricUi): Material {
+  return {
+    density: f.density / 1000,
+    warpCompliance: 1 / f.stretch,
+    weftCompliance: 1 / f.stretch,
+    shearCompliance: 1 / f.shear,
+    bendCompliance: 1 / 10 ** f.bendingLog,
+    damping: f.damping,
+    grainAngle: (f.grain * Math.PI) / 180,
+  };
+}
 
 const search = new URLSearchParams(location.search);
 const debug = search.has('debug');
@@ -72,6 +120,7 @@ async function main(): Promise<void> {
     roughness: 0.6,
     side: THREE.DoubleSide,
   });
+  const fabricUi = { ...DEFAULT_FABRIC };
   const props = new THREE.Group();
   scene.add(props);
 
@@ -89,7 +138,7 @@ async function main(): Promise<void> {
     }
     props.clear();
     const s = SCENES[id]();
-    const cloth = world.addCloth(s.cloth);
+    const cloth = world.addCloth({ ...s.cloth, material: material(fabricUi) });
     const binding = new ClothBinding(renderer, world, cloth, s.cloth, fabric);
     scene.add(binding.mesh);
     for (const sphere of s.spheres) {
@@ -114,15 +163,55 @@ async function main(): Promise<void> {
   };
 
   const ui = { scene: sceneFromUrl(location.search), paused: false, reset: () => {} };
+  const wind = { ...SCENES[ui.scene]().wind };
+  const applyWind = () => world.setWind(windSpec(wind));
   load(ui.scene);
+  applyWind();
   ui.reset = () => current && world.reset(current.cloth);
   const gui = new GUI({ title: 'Veil' });
+  const windFolder = gui.addFolder('Wind');
   gui
     .add(ui, 'scene', Object.fromEntries(Object.values(SCENES).map((f) => [f().label, f().id])))
     .name('Scene')
-    .onChange((id: SceneId) => load(id));
+    .onChange((id: SceneId) => {
+      load(id);
+      Object.assign(wind, SCENES[id]().wind);
+      windFolder.controllers.forEach((c) => c.updateDisplay());
+      applyWind();
+    });
   gui.add(ui, 'paused').name('Pause');
   gui.add(ui, 'reset').name('Reset');
+  windFolder.add(wind, 'speed', 0, 12, 0.1).name('Speed (m/s)').onChange(applyWind);
+  windFolder.add(wind, 'direction', -180, 180, 1).name('Direction (°)').onChange(applyWind);
+  windFolder.add(wind, 'gustiness', 0, 1, 0.01).name('Gustiness').onChange(applyWind);
+  // Changing the fabric rebuilds the cloth (the solver's constraint data depends on it).
+  const reload = () => current && load(current.scene.id);
+  const fabricFolder = gui.addFolder('Fabric (restarts the cloth)');
+  fabricFolder.add(fabricUi, 'density', 30, 400, 1).name('Density (g/m²)').onFinishChange(reload);
+  fabricFolder
+    .add(fabricUi, 'stretch', 100, 20000, 10)
+    .name('Stretch (N/m)')
+    .onFinishChange(reload);
+  fabricFolder.add(fabricUi, 'shear', 1, 2000, 1).name('Shear (N/m)').onFinishChange(reload);
+  fabricFolder
+    .add(fabricUi, 'bendingLog', -7, -3, 0.1)
+    .name('Bending (log₁₀ N·m)')
+    .onFinishChange(reload);
+  fabricFolder.add(fabricUi, 'damping', 0, 3, 0.05).name('Damping (1/s)').onFinishChange(reload);
+  fabricFolder.add(fabricUi, 'grain', 0, 90, 1).name('Grain angle (°)').onFinishChange(reload);
+  fabricFolder
+    .add(
+      {
+        defaults: () => {
+          Object.assign(fabricUi, DEFAULT_FABRIC);
+          fabricFolder.controllers.forEach((c) => c.updateDisplay());
+          reload();
+        },
+      },
+      'defaults',
+    )
+    .name('Defaults');
+  fabricFolder.close();
 
   if (debug && current) {
     window.veil = { scene: ui.scene, frames: 0, fps: 0, world, cloth: current.cloth };
