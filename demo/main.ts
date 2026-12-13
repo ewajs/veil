@@ -6,9 +6,12 @@ import {
   DEFAULT_MATERIAL,
   setDebug,
   type ClothHandle,
+  type ColliderHandle,
+  type ColliderSpec,
   type GpuWorld,
   type Material,
 } from '../src';
+import { PointerGrab } from './grab';
 import { ClothBinding, rendererDevice } from './binding';
 import { SCENES, sceneFromUrl, windSpec, type DemoScene, type SceneId } from './scenes';
 
@@ -73,11 +76,39 @@ interface DebugApi {
   fps: number;
   world: GpuWorld;
   cloth: ClothHandle;
+  /** Where vertex `v` of the cloth is on screen (CSS pixels), from the latest readback, or null. */
+  screen(v: number): [number, number] | null;
+  /** Whether the pointer is dragging the cloth. */
+  dragging: boolean;
 }
 declare global {
   interface Window {
     veil?: DebugApi;
   }
+}
+
+/** Props color: a pale stone, so the fabric stands out. */
+const PROP_COLOR = 0xb9b4aa;
+
+/** A mesh showing a collider, or null for planes (the floor is drawn on its own). */
+function colliderMesh(spec: ColliderSpec): THREE.Mesh | null {
+  const material = new THREE.MeshStandardMaterial({ color: PROP_COLOR, roughness: 0.5 });
+  let mesh: THREE.Mesh;
+  if (spec.kind === 'sphere') {
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(spec.radius, 48, 32), material);
+    mesh.position.set(...spec.center);
+  } else if (spec.kind === 'capsule') {
+    const a = new THREE.Vector3(...spec.a);
+    const b = new THREE.Vector3(...spec.b);
+    const axis = b.clone().sub(a);
+    mesh = new THREE.Mesh(new THREE.CapsuleGeometry(spec.radius, axis.length(), 8, 24), material);
+    mesh.position.copy(a.add(b).multiplyScalar(0.5));
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  } else {
+    return null;
+  }
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
 
 async function main(): Promise<void> {
@@ -130,6 +161,7 @@ async function main(): Promise<void> {
     binding: ClothBinding;
   }
   let current = null as Loaded | null;
+  let colliders: ColliderHandle[] = [];
   const load = (id: SceneId) => {
     if (current) {
       world.removeCloth(current.cloth);
@@ -141,14 +173,11 @@ async function main(): Promise<void> {
     const cloth = world.addCloth({ ...s.cloth, material: material(fabricUi) });
     const binding = new ClothBinding(renderer, world, cloth, s.cloth, fabric);
     scene.add(binding.mesh);
-    for (const sphere of s.spheres) {
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(sphere.radius, 48, 32),
-        new THREE.MeshStandardMaterial({ color: 0xb9b4aa, roughness: 0.5 }),
-      );
-      mesh.position.set(...sphere.center);
-      mesh.castShadow = mesh.receiveShadow = true;
-      props.add(mesh);
+    for (const c of colliders) world.removeCollider(c);
+    colliders = s.colliders.map((spec) => world.addCollider(spec));
+    for (const spec of s.colliders) {
+      const mesh = colliderMesh(spec);
+      if (mesh) props.add(mesh);
     }
     camera.position.set(...s.camera.position);
     controls.target.set(...s.camera.target);
@@ -213,8 +242,29 @@ async function main(): Promise<void> {
     .name('Defaults');
   fabricFolder.close();
 
+  const pointer = new PointerGrab(canvas, camera, controls, world, () => current?.cloth ?? null);
+
   if (debug && current) {
-    window.veil = { scene: ui.scene, frames: 0, fps: 0, world, cloth: current.cloth };
+    window.veil = {
+      scene: ui.scene,
+      frames: 0,
+      fps: 0,
+      world,
+      cloth: current.cloth,
+      screen(v) {
+        const p = current && world.latestPositions(current.cloth);
+        if (!p) return null;
+        const ndc = new THREE.Vector3(p[3 * v], p[3 * v + 1], p[3 * v + 2]).project(camera);
+        const rect = canvas.getBoundingClientRect();
+        return [
+          rect.left + ((ndc.x + 1) / 2) * rect.width,
+          rect.top + ((1 - ndc.y) / 2) * rect.height,
+        ];
+      },
+      get dragging() {
+        return pointer.dragging;
+      },
+    };
     overlay.hidden = false;
   }
 
@@ -233,6 +283,7 @@ async function main(): Promise<void> {
     last = now;
     if (!ui.paused) world.step(dt);
     current?.binding.sync();
+    pointer.update();
     controls.update();
     renderer.render(scene, camera);
 

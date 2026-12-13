@@ -1,12 +1,16 @@
 import { buildClothModel, type ClothModel } from '../model/cloth';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
+import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
 import {
   DEFAULT_GRAVITY,
   DEFAULT_MAX_FRAME_DT,
   DEFAULT_SUBSTEP_DT,
+  MAX_COLLIDERS,
   type ClothHandle,
   type ClothSpec,
+  type ColliderHandle,
+  type ColliderSpec,
   type Vec3,
   type WindSpec,
   type WorldOptions,
@@ -35,6 +39,33 @@ interface ClothEntry {
   readonly model: ClothModel;
 }
 
+interface ColliderEntry {
+  readonly handle: ColliderHandle;
+  /** Pose at the start of the coming frame. */
+  from: ResolvedCollider;
+  /** Pose at its end. */
+  to: ResolvedCollider;
+}
+
+/** The vertex being dragged, if any. */
+interface Grab {
+  readonly cloth: ClothHandle;
+  /** World vertex index. */
+  readonly vertex: number;
+  /** Target at the start of the coming frame. */
+  from: Vec3;
+  /** Target at its end. */
+  to: Vec3;
+}
+
+/** Where the grabbed vertex goes in one substep. */
+export interface SubstepGrab {
+  /** World vertex index. */
+  readonly vertex: number;
+  /** Where it is at the end of the substep, meters. */
+  readonly target: Vec3;
+}
+
 /**
  * What the GPU world and the CPU reference share: the list of cloths, the merged layout, the substep
  * schedule and the simulated clock. Subclasses own the state (GPU buffers or typed arrays) and run
@@ -51,6 +82,9 @@ export abstract class WorldCore {
   protected wind: Required<WindSpec> = { velocity: [0, 0, 0], gustiness: 0 };
   #cloths: ClothEntry[] = [];
   #nextId = 1;
+  #colliders: ColliderEntry[] = [];
+  #nextColliderId = 1;
+  #grab: Grab | null = null;
 
   /** Fills in defaults and validates the options. */
   protected constructor(options: WorldOptions) {
@@ -101,9 +135,79 @@ export abstract class WorldCore {
     this.wind = { velocity: [...wind.velocity], gustiness };
   }
 
-  /** Puts a cloth back in its rest shape, at rest. */
+  /** Puts a cloth back in its rest shape, at rest (letting go of it if it was grabbed). */
   reset(cloth: ClothHandle): void {
-    this.resetRange(this.rangeOf(cloth));
+    const range = this.rangeOf(cloth);
+    if (this.#grab?.cloth.id === cloth.id) this.release();
+    this.resetRange(range);
+  }
+
+  /**
+   * Adds a solid shape that every cloth collides with.
+   *
+   * @throws If the shape is invalid (see {@link ColliderSpec}) or the world already holds
+   *   {@link MAX_COLLIDERS} colliders.
+   */
+  addCollider(spec: ColliderSpec): ColliderHandle {
+    if (this.#colliders.length >= MAX_COLLIDERS) {
+      throw new Error(`[veil] a world holds at most ${MAX_COLLIDERS} colliders`);
+    }
+    const pose = resolveCollider(spec);
+    const handle = { colliderId: this.#nextColliderId++ };
+    this.#colliders.push({ handle, from: pose, to: pose });
+    return handle;
+  }
+
+  /**
+   * Moves or reshapes a collider. Call it between frames: during the next `step` the collider moves
+   * smoothly from where it was to here, and pushes and drags the cloth along. Changing its kind makes
+   * it jump instead.
+   *
+   * @throws If the shape is invalid or the collider unknown.
+   */
+  updateCollider(collider: ColliderHandle, spec: ColliderSpec): void {
+    const entry = this.#colliders.find((e) => e.handle.colliderId === collider.colliderId);
+    if (!entry) throw new Error(`[veil] unknown collider ${collider.colliderId}`);
+    entry.to = resolveCollider(spec);
+    if (entry.to.kind !== entry.from.kind) entry.from = entry.to;
+  }
+
+  /** Removes a collider. Unknown handles are ignored. */
+  removeCollider(collider: ColliderHandle): void {
+    this.#colliders = this.#colliders.filter((e) => e.handle.colliderId !== collider.colliderId);
+  }
+
+  /**
+   * Grabs one vertex of a cloth and holds it at `target` (meters), as a mouse or a hand would. The
+   * vertex follows the target exactly, moving smoothly through each frame's substeps; the rest of the
+   * cloth follows it. One grab at a time: grabbing again lets go of the previous vertex.
+   *
+   * @throws If the cloth is unknown or the vertex out of range.
+   */
+  grab(cloth: ClothHandle, vertex: number, target: Vec3): void {
+    const range = this.rangeOf(cloth);
+    if (!(Number.isInteger(vertex) && vertex >= 0 && vertex < range.vertexCount)) {
+      throw new Error(`[veil] vertex ${vertex} is not in cloth ${cloth.id}`);
+    }
+    if (!target.every(Number.isFinite)) throw new Error('[veil] grab target must be finite');
+    this.release();
+    const world = range.vertexStart + vertex;
+    this.setInverseMass(world, 0);
+    this.#grab = { cloth, vertex: world, from: [...target], to: [...target] };
+  }
+
+  /** Moves the grabbed vertex's target. Does nothing when nothing is grabbed. */
+  moveGrab(target: Vec3): void {
+    if (!target.every(Number.isFinite)) throw new Error('[veil] grab target must be finite');
+    if (this.#grab) this.#grab.to = [...target];
+  }
+
+  /** Lets go of the grabbed vertex: it keeps the velocity it had and falls with the cloth. */
+  release(): void {
+    const g = this.#grab;
+    if (!g) return;
+    this.#grab = null;
+    this.setInverseMass(g.vertex, this.layout.restState[4 * g.vertex + 3]);
   }
 
   /**
@@ -115,6 +219,31 @@ export abstract class WorldCore {
     if (plan.count === 0 || this.#cloths.length === 0) return;
     this.simulate(plan);
     this.time += plan.count * plan.dt;
+    for (const c of this.#colliders) c.from = c.to;
+    if (this.#grab) this.#grab.from = this.#grab.to;
+  }
+
+  /** Number of colliders. */
+  protected get colliderCount(): number {
+    return this.#colliders.length;
+  }
+
+  /** Every collider packed for the kernels (see `packColliders`), poses at both ends of the frame. */
+  protected colliderData(): Float32Array<ArrayBuffer> {
+    return packColliders(this.#colliders);
+  }
+
+  /** The grabbed vertex and where it is at the end of substep `s` of `plan`, or null. */
+  protected substepGrab(s: number, plan: SubstepPlan): SubstepGrab | null {
+    const g = this.#grab;
+    if (!g) return null;
+    const f = (s + 1) / plan.count;
+    const [x0, y0, z0] = g.from;
+    const [x1, y1, z1] = g.to;
+    return {
+      vertex: g.vertex,
+      target: [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f],
+    };
   }
 
   /** The cloth's range in the current layout. */
@@ -140,7 +269,11 @@ export abstract class WorldCore {
   /** Runs `plan.count` substeps of `plan.dt`, starting at {@link WorldCore.time}. */
   protected abstract simulate(plan: SubstepPlan): void;
 
+  /** Sets one vertex's inverse mass in the live state (0 holds it still for the solver). */
+  protected abstract setInverseMass(vertex: number, invMass: number): void;
+
   #relayout(next: ClothEntry[]): void {
+    this.release();
     const nextLayout = buildLayout(next.map((e) => e.model));
     const moves: RangeMove[] = [];
     next.forEach((entry, i) => {

@@ -52,6 +52,17 @@ export interface Material {
    * (straight grain, as a sewing pattern's grainline); `Math.PI / 4` cuts the fabric on the bias.
    */
   readonly grainAngle?: number;
+  /**
+   * How far the cloth keeps from colliders, meters: about half the fabric's thickness plus a little,
+   * so it rests on a body instead of sinking into it visually. Default 3 mm.
+   */
+  readonly thickness?: number;
+  /**
+   * Friction coefficient against colliders (Coulomb): the fabric slides once the tangential pull
+   * exceeds this times the normal push. Combined with each collider's friction as their geometric
+   * mean. Silk and satin slip (0.2), cotton holds (0.5), velvet grips (0.8).
+   */
+  readonly friction?: number;
 }
 
 /** A cloth to simulate: a triangle mesh in its rest shape, and how it is held. */
@@ -77,6 +88,65 @@ export interface ClothSpec {
   readonly restBending?: 'flat' | 'mesh';
   /** The fabric. */
   readonly material?: Material;
+  /**
+   * Long-range attachments: each vertex may not get farther from its nearest pinned vertex than it is
+   * along the fabric at rest. They stop a hanging cloth from sagging and stretching near its pins,
+   * which the solver alone can't fully prevent. `true` (default) ties tightly, right for fabric that
+   * hangs along its threads; a number allows that fraction of extra length (0.1 = 10%), for fabric
+   * meant to stretch as it hangs, such as a bias cut; `false` turns them off. No effect without
+   * pinned vertices.
+   */
+  readonly attachments?: boolean | number;
+}
+
+/** Shared by every collider. */
+export interface ColliderBase {
+  /**
+   * Friction coefficient of the collider's surface. Combined with the cloth's
+   * {@link Material.friction} as their geometric mean. Default 0.5.
+   */
+  readonly friction?: number;
+}
+
+/** An infinite plane: cloth stays on the side its normal points to (a floor, a table top). */
+export interface PlaneCollider extends ColliderBase {
+  readonly kind: 'plane';
+  /** Any point on the plane, meters. */
+  readonly point: Vec3;
+  /** Which way is outside. Any length but zero. */
+  readonly normal: Vec3;
+}
+
+/** A solid ball. */
+export interface SphereCollider extends ColliderBase {
+  readonly kind: 'sphere';
+  /** Center, meters. */
+  readonly center: Vec3;
+  /** Radius, meters. */
+  readonly radius: number;
+}
+
+/** A solid capsule: every point within `radius` of the segment from `a` to `b` (an arm, a rail). */
+export interface CapsuleCollider extends ColliderBase {
+  readonly kind: 'capsule';
+  /** One end of the axis, meters. */
+  readonly a: Vec3;
+  /** The other end of the axis, meters. */
+  readonly b: Vec3;
+  /** Radius, meters. */
+  readonly radius: number;
+}
+
+/**
+ * A solid shape the cloth can't pass through. Move it between frames with `updateCollider`: the
+ * cloth sees it move smoothly through the frame's substeps, and friction drags the cloth along.
+ */
+export type ColliderSpec = PlaneCollider | SphereCollider | CapsuleCollider;
+
+/** Opaque handle to a collider inside a world (a different shape from a cloth's, so they can't mix). */
+export interface ColliderHandle {
+  /** Unique within its world. */
+  readonly colliderId: number;
 }
 
 /** The wind: air moving past the cloth. Nothing pushes the air back; it is not simulated. */
@@ -136,4 +206,12 @@ export const DEFAULT_MATERIAL: Required<Material> = {
   drag: 1,
   lift: 0.5,
   grainAngle: 0,
+  thickness: 0.003,
+  friction: 0.4,
 };
+
+/** Friction of a collider that doesn't say. */
+export const DEFAULT_COLLIDER_FRICTION = 0.5;
+
+/** Most colliders a world can hold at once. */
+export const MAX_COLLIDERS = 16;

@@ -2,7 +2,9 @@ import type { ClothRange, WorldLayout } from '../model/layout';
 import type { SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
-import { writeParams, PARAMS_SIZE } from './params';
+import { COLLIDER_FLOATS } from '../sim/colliders';
+import { MAX_COLLIDERS } from '../types';
+import { NO_GRAB, writeParams, PARAMS_SIZE } from './params';
 import { compileKernels, WORKGROUP_SIZE, type Kernel, type KernelName } from './pipelines';
 
 /** Options for {@link createWorld}. */
@@ -65,6 +67,7 @@ interface Buffers {
   readonly outNormals: GPUBuffer;
   readonly force: GPUBuffer;
   readonly vertexParams: GPUBuffer;
+  readonly vertexAnchor: GPUBuffer;
   readonly clothParams: GPUBuffer;
   readonly stretchIndices: GPUBuffer;
   readonly stretchRest: GPUBuffer;
@@ -95,6 +98,7 @@ export class GpuWorld extends WorldCore {
   readonly #paramsStride: number;
   readonly #params: GPUBuffer;
   readonly #paramsData: ArrayBuffer;
+  readonly #colliders: GPUBuffer;
   #buffers: Buffers | null = null;
   #bindGroups: Partial<Record<KernelName, GPUBindGroup>> = {};
   #readbacks = new Map<number, Readback>();
@@ -114,6 +118,11 @@ export class GpuWorld extends WorldCore {
     this.#params = options.device.createBuffer({
       label: 'veil.params',
       size: this.#paramsData.byteLength,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.#colliders = options.device.createBuffer({
+      label: 'veil.colliders',
+      size: 4 * COLLIDER_FLOATS * MAX_COLLIDERS,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
   }
@@ -197,6 +206,7 @@ export class GpuWorld extends WorldCore {
     this.#destroyBuffers(this.#buffers);
     this.#buffers = null;
     this.#params.destroy();
+    this.#colliders.destroy();
   }
 
   /** @inheritDoc */
@@ -246,6 +256,7 @@ export class GpuWorld extends WorldCore {
     const started = performance.now();
     const { vertexCount, triangleCount, stretch, bend } = this.layout;
     for (let s = 0; s < plan.count; s++) {
+      const grab = this.substepGrab(s, plan);
       writeParams(this.#paramsData, s * this.#paramsStride, {
         gravity: this.options.gravity,
         dt: plan.dt,
@@ -254,7 +265,15 @@ export class GpuWorld extends WorldCore {
         time: this.time + s * plan.dt,
         wind: this.wind.velocity,
         gustiness: this.wind.gustiness,
+        fraction0: s / plan.count,
+        fraction: (s + 1) / plan.count,
+        grabVertex: grab?.vertex ?? NO_GRAB,
+        grabTarget: grab?.target ?? [0, 0, 0],
+        colliderCount: this.colliderCount,
       });
+    }
+    if (this.colliderCount > 0) {
+      this.#device.queue.writeBuffer(this.#colliders, 0, this.colliderData());
     }
     this.#device.queue.writeBuffer(
       this.#params,
@@ -286,6 +305,7 @@ export class GpuWorld extends WorldCore {
         // The two whole-set ranges sit after the color runs (see #rangesData).
         run('stretch', [offset, (stretchColors + bendColors) * stride], stretch.count);
         run('bend', [offset, (stretchColors + bendColors + 1) * stride], bend.count);
+        run('collide', [offset], vertexCount);
         run('velocities', [offset], vertexCount);
         continue;
       }
@@ -297,12 +317,19 @@ export class GpuWorld extends WorldCore {
         const count = bend.colorStart[c + 1] - bend.colorStart[c];
         run('bend', [offset, (stretchColors + c) * this.#paramsStride], count);
       }
+      run('collide', [offset], vertexCount);
       run('velocities', [offset], vertexCount);
     }
     run('output', [0], vertexCount);
     pass.end();
     this.#device.queue.submit([encoder.finish()]);
     this.#stats = { substeps: plan.count, dispatches, encodeMs: performance.now() - started };
+  }
+
+  /** @inheritDoc */
+  protected setInverseMass(vertex: number, invMass: number): void {
+    const b = this.#buffers;
+    if (b) this.#device.queue.writeBuffer(b.pos, 16 * vertex + 12, new Float32Array([invMass]));
   }
 
   #readback(cloth: ClothHandle): Readback {
@@ -351,6 +378,7 @@ export class GpuWorld extends WorldCore {
       outNormals: make('outNormals', 12 * layout.vertexCount, OUTPUT_USAGE),
       force: make('force', 16 * layout.triangleCount, GPUBufferUsage.STORAGE),
       vertexParams: make('vertexParams', layout.vertexParams, storage),
+      vertexAnchor: make('vertexAnchor', layout.vertexAnchor, storage),
       clothParams: make('clothParams', layout.clothParams, storage),
       stretchIndices: make('stretchIndices', nonEmpty(layout.stretch.indices), storage),
       stretchRest: make('stretchRest', nonEmpty(layout.stretch.rest), storage),
@@ -414,6 +442,7 @@ export class GpuWorld extends WorldCore {
         b.stretchCompliance,
       ]),
       bend: group('bend', [b.pos, b.prev, b.bendIndices, b.bendRest, b.bendCompliance]),
+      collide: group('collide', [b.pos, b.prev, b.vertexParams, b.vertexAnchor, this.#colliders]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [
         b.pos,

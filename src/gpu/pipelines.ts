@@ -1,7 +1,8 @@
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
-import { AIR_DENSITY } from '../types';
+import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
 import aero from './shaders/aero.wgsl?raw';
 import bend from './shaders/bend.wgsl?raw';
+import collide from './shaders/collide.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import output from './shaders/output.wgsl?raw';
 import predict from './shaders/predict.wgsl?raw';
@@ -13,9 +14,10 @@ export const WORKGROUP_SIZE = 64;
 
 /**
  * How a kernel sees one binding. The first binding of every kernel is the `Params` uniform; constraint
- * kernels take a `Range` uniform second. Both take a dynamic offset.
+ * kernels take a `Range` uniform second. Both take a dynamic offset. `uniform` is a plain uniform
+ * buffer (the colliders).
  */
-export type BindingKind = 'params' | 'range' | 'storage' | 'read-only-storage';
+export type BindingKind = 'params' | 'range' | 'uniform' | 'storage' | 'read-only-storage';
 
 /** A compute kernel: its WGSL source (without the shared header) and its bindings, in order. */
 export interface KernelSpec {
@@ -90,6 +92,18 @@ export const KERNELS = {
       'read-only-storage',
     ],
   },
+  collide: {
+    label: 'collide',
+    source: collide,
+    bindings: [
+      'params',
+      'storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'uniform',
+    ],
+  },
   velocities: {
     label: 'velocities',
     source: velocities,
@@ -121,7 +135,8 @@ function f32(v: number): string {
 
 /**
  * Constants and functions generated from the TypeScript side, so the CPU and GPU share one source of
- * truth for them: the workgroup size, air density and the wind's gust table (src/sim/wind.ts).
+ * truth for them: the workgroup size, air density, the wind's gust table (src/sim/wind.ts) and the
+ * collider limit.
  */
 function generatedHeader(): string {
   const gust = GUSTS.map(
@@ -133,6 +148,7 @@ function generatedHeader(): string {
     `const MIN_GUST_SPEED: f32 = ${f32(MIN_GUST_SPEED)};`,
     `const SWIRL_FREQUENCY: f32 = ${f32(SWIRL_FREQUENCY)};`,
     `const SWIRL_STRENGTH: f32 = ${f32(SWIRL_STRENGTH)};`,
+    `const MAX_COLLIDERS: u32 = ${MAX_COLLIDERS}u;`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,
   ].join('\n');
 }
@@ -152,7 +168,9 @@ export async function compileKernel(device: GPUDevice, spec: KernelSpec): Promis
       buffer:
         kind === 'params' || kind === 'range'
           ? { type: 'uniform', hasDynamicOffset: true }
-          : { type: kind === 'storage' ? 'storage' : 'read-only-storage' },
+          : kind === 'uniform'
+            ? { type: 'uniform' }
+            : { type: kind === 'storage' ? 'storage' : 'read-only-storage' },
     })),
   });
   const module = device.createShaderModule({

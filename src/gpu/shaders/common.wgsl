@@ -11,8 +11,17 @@ struct Params {
   vertexCount: u32,
   triangleCount: u32,
   time: f32,
-  _pad: f32,
+  fraction0: f32,
+  grabTarget: vec3<f32>,
+  grabVertex: u32,
+  fraction: f32,
+  colliderCount: u32,
+  _pad0: f32,
+  _pad1: f32,
 }
+
+// Marks "nothing grabbed" in `Params.grabVertex`, and "no anchor" in the vertex anchor list.
+const NONE: u32 = 0xffffffffu;
 
 // Which constraints one dispatch solves: one color run.
 struct Range {

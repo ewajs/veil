@@ -1,0 +1,249 @@
+/**
+ * Colliders, friction, long-range attachments and grabbing, on the CPU reference. Margins come from
+ * measured values (in the comments).
+ */
+import { describe, expect, it } from 'vitest';
+import { createCpuWorld } from '../src/cpu/CpuWorld';
+import { createGrid } from '../src/meshes/grid';
+import type { ClothSpec, Material, Vec3 } from '../src/types';
+import { edgeStretch, hangingSquare, hemHeight, lowest, meanSpeed, run, single } from './scenes';
+
+/** Default cloth thickness: how far it keeps from colliders. */
+const THICKNESS = 0.003;
+
+/** A horizontal square, `size` m wide, centered at `center`. */
+function flatSheet(cells: number, size: number, center: Vec3, material: Material = {}): ClothSpec {
+  const g = createGrid({
+    width: size,
+    height: size,
+    columns: cells,
+    rows: cells,
+    plane: 'xz',
+    center,
+  });
+  return { positions: g.positions, triangles: g.triangles, uvs: g.uvs, material };
+}
+
+/** Mean of coordinate `axis` over the vertices. */
+function mean(p: Float32Array, axis: number): number {
+  let sum = 0;
+  for (let i = axis; i < p.length; i += 3) sum += p[i];
+  return sum / (p.length / 3);
+}
+
+describe('colliders', () => {
+  it('a cloth dropped on the floor rests on it at its thickness, never below', () => {
+    const { world, cloth } = single(flatSheet(16, 1, [0, 0.3, 0]));
+    world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+    let low = Infinity;
+    run(world, 2, () => (low = Math.min(low, lowest(world.positions(cloth)))));
+    expect(low).toBeGreaterThan(THICKNESS - 1e-5);
+    expect(lowest(world.positions(cloth))).toBeCloseTo(THICKNESS, 4);
+    expect(meanSpeed(world.velocities(cloth))).toBeLessThan(1e-3);
+  });
+
+  it('a cloth drapes over a sphere without entering it', () => {
+    const { world, cloth } = single(flatSheet(24, 1.2, [0, 1.3, 0]));
+    world.addCollider({ kind: 'sphere', center: [0, 0.8, 0], radius: 0.35 });
+    let closest = Infinity;
+    run(world, 3, () => {
+      const p = world.positions(cloth);
+      for (let i = 0; i < p.length / 3; i++) {
+        const d = Math.hypot(p[3 * i], p[3 * i + 1] - 0.8, p[3 * i + 2]) - 0.35;
+        closest = Math.min(closest, d);
+      }
+    });
+    expect(closest).toBeGreaterThan(THICKNESS - 1e-4); // measured exactly 3 mm
+    const p = world.positions(cloth);
+    let top = -Infinity;
+    for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]);
+    expect(top).toBeCloseTo(0.8 + 0.35 + THICKNESS, 3); // resting on the top
+    expect(lowest(p)).toBeLessThan(0.8); // and hanging down past the middle
+  });
+
+  it('a cloth hangs over a capsule on both sides', () => {
+    const { world, cloth } = single(flatSheet(20, 0.8, [0, 1.2, 0]));
+    world.addCollider({ kind: 'capsule', a: [-0.6, 1, 0], b: [0.6, 1, 0], radius: 0.05 });
+    run(world, 3);
+    const p = world.positions(cloth);
+    for (let i = 0; i < p.length / 3; i++) {
+      // Distance from the axis (along x it runs past the cloth, so only y and z matter).
+      expect(Math.hypot(p[3 * i + 1] - 1, p[3 * i + 2])).toBeGreaterThan(0.05 + THICKNESS - 1e-4);
+    }
+    expect(lowest(p)).toBeLessThan(0.8); // both halves hang down
+  });
+
+  it('friction holds a cloth on a slope only if steep enough to beat it', () => {
+    const slope = (20 * Math.PI) / 180; // tan 20° = 0.36
+    const slide = (friction: number) => {
+      const g = createGrid({ width: 0.3, height: 0.3, columns: 8, rows: 8, plane: 'xz' });
+      const p = g.positions;
+      for (let i = 0; i < p.length / 3; i++) {
+        const x = p[3 * i];
+        p[3 * i] = x * Math.cos(slope);
+        p[3 * i + 1] = x * Math.sin(slope) + 0.004;
+      }
+      const { world, cloth } = single({
+        positions: p,
+        triangles: g.triangles,
+        material: { friction },
+      });
+      world.addCollider({
+        kind: 'plane',
+        point: [0, 0, 0],
+        normal: [-Math.sin(slope), Math.cos(slope), 0],
+        friction: 1,
+      });
+      run(world, 2);
+      return Math.abs(mean(world.positions(cloth), 0));
+    };
+    // Combined friction is the geometric mean with the plane's 1: √0.1 = 0.32 slips, √0.2 = 0.45 holds.
+    expect(slide(0.1)).toBeGreaterThan(0.05);
+    expect(slide(0.2)).toBeLessThan(0.001);
+  });
+
+  it('a moving collider pushes the cloth, and friction drags it along', () => {
+    const drag = (friction: number) => {
+      const world = createCpuWorld();
+      const cloth = world.addCloth(flatSheet(8, 0.3, [0, 0.0035, 0], { friction }));
+      const floor = world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+      // A conveyor: the floor slides along +x at 0.5 m/s for a second.
+      for (let f = 1; f <= 60; f++) {
+        world.updateCollider(floor, {
+          kind: 'plane',
+          point: [f * (0.5 / 60), 0, 0],
+          normal: [0, 1, 0],
+        });
+        world.step(1 / 60);
+      }
+      return mean(world.positions(cloth), 0);
+    };
+    expect(drag(0)).toBeLessThan(0.01);
+    expect(drag(0.8)).toBeGreaterThan(0.3); // carried along most of the way
+
+    const world = createCpuWorld();
+    const cloth = world.addCloth(flatSheet(12, 0.6, [0, 1.004, 0]));
+    const ball = world.addCollider({ kind: 'sphere', center: [0, 0.6, 0], radius: 0.4 });
+    for (let f = 1; f <= 30; f++) {
+      world.updateCollider(ball, { kind: 'sphere', center: [0, 0.6 + f * 0.01, 0], radius: 0.4 });
+      world.step(1 / 60);
+    }
+    let top = -Infinity;
+    const p = world.positions(cloth);
+    for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]);
+    expect(top).toBeCloseTo(0.9 + 0.4 + THICKNESS, 2); // lifted with the ball
+  });
+
+  it('checks its input', () => {
+    const world = createCpuWorld();
+    expect(() => world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 0 })).toThrow();
+    expect(() =>
+      world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 0, 0] }),
+    ).toThrow();
+    expect(() =>
+      world.addCollider({ kind: 'capsule', a: [0, 0, 0], b: [1, 0, 0], radius: 1, friction: -1 }),
+    ).toThrow();
+    const handles = Array.from({ length: 16 }, () =>
+      world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 }),
+    );
+    expect(() => world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 })).toThrow();
+    world.removeCollider(handles[0]);
+    expect(() =>
+      world.updateCollider(handles[0], { kind: 'sphere', center: [0, 0, 0], radius: 1 }),
+    ).toThrow();
+    world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 });
+  });
+});
+
+describe('long-range attachments', () => {
+  it('stop a cloth hung from two corners from stretching near its pins', () => {
+    const stretch = (attachments: boolean) => {
+      const spec = { ...hangingSquare(20, {}, 'corners'), attachments };
+      const { world, cloth } = single(spec);
+      run(world, 6);
+      return edgeStretch(spec, world.positions(cloth)).max;
+    };
+    expect(stretch(false)).toBeGreaterThan(1.15); // measured 1.26
+    expect(stretch(true)).toBeLessThan(1.05); // measured 1.024
+  });
+
+  it('stop a cloth hung from its top edge from sagging', () => {
+    const spec = hangingSquare(20);
+    const { world, cloth } = single(spec);
+    run(world, 4);
+    expect(1 - hemHeight(spec, world.positions(cloth))).toBeLessThan(0.002); // 0.8 cm without
+  });
+
+  it('leave a bias cut room to lengthen when given slack', () => {
+    const hem = (attachments: boolean | number) => {
+      const spec = {
+        ...hangingSquare(20, { grainAngle: Math.PI / 4, shearCompliance: 1 }),
+        attachments,
+      };
+      const { world, cloth } = single(spec);
+      run(world, 5);
+      return hemHeight(spec, world.positions(cloth));
+    };
+    const tight = hem(true);
+    const loose = hem(0.2);
+    expect(1 - tight).toBeLessThan(0.005);
+    expect(tight - loose).toBeGreaterThan(0.03); // measured about 6 cm, as without attachments
+  });
+});
+
+describe('grabbing', () => {
+  it('holds the grabbed vertex at the target, and the cloth follows', () => {
+    const spec = hangingSquare(12);
+    const { world, cloth } = single(spec);
+    run(world, 1);
+    const hemCorner = 0; // bottom left
+    world.grab(cloth, hemCorner, [-0.5, 1, 0.3]);
+    run(world, 0.5);
+    const p = world.positions(cloth);
+    expect([p[0], p[1], p[2]]).toEqual([
+      expect.closeTo(-0.5, 6),
+      expect.closeTo(1, 6),
+      expect.closeTo(0.3, 6),
+    ]);
+    expect(mean(p, 2)).toBeGreaterThan(0.05); // the cloth came along
+  });
+
+  it('lets go with the velocity it was moving at', () => {
+    const { world, cloth } = single(hangingSquare(12));
+    world.grab(cloth, 0, [-0.5, 1, 0]);
+    run(world, 0.2);
+    // Swing it towards +z at 1 m/s for a quarter second, then let go.
+    for (let f = 1; f <= 15; f++) {
+      world.moveGrab([-0.5, 1, f / 60]);
+      world.step(1 / 60);
+    }
+    world.release();
+    world.step(1 / 60);
+    expect(world.velocities(cloth)[2]).toBeGreaterThan(0.5);
+  });
+
+  it('can move a pinned vertex, which stays pinned where it is left', () => {
+    const spec = hangingSquare(12, {}, 'corners');
+    const { world, cloth } = single(spec);
+    const pin = spec.pinned![0];
+    world.grab(cloth, pin, [-0.3, 1.6, 0]);
+    run(world, 0.5);
+    world.release();
+    run(world, 0.5);
+    const p = world.positions(cloth);
+    expect(p[3 * pin + 1]).toBeCloseTo(1.6, 6);
+  });
+
+  it('is let go by reset, and checks its input', () => {
+    const spec = hangingSquare(12);
+    const { world, cloth } = single(spec);
+    world.grab(cloth, 0, [0, 0, 1]);
+    run(world, 0.2);
+    world.reset(cloth);
+    run(world, 0.2);
+    expect(world.positions(cloth)[2]).toBeLessThan(0.05); // not pulled to z = 1 any more
+    expect(() => world.grab(cloth, 9999, [0, 0, 0])).toThrow();
+    expect(() => world.grab(cloth, 0, [0, Number.NaN, 0])).toThrow();
+    world.release(); // nothing grabbed: no effect
+  });
+});

@@ -1,3 +1,4 @@
+import { NO_ANCHOR } from './attachments';
 import type { ClothModel, ConstraintSet } from './cloth';
 
 /**
@@ -59,8 +60,13 @@ export interface WorldLayout {
   readonly vertexTriangles: Uint32Array;
   /** `[drag, lift, 0, 0]` per cloth, from its material (at least one entry, for GPU binding). */
   readonly clothParams: Float32Array<ArrayBuffer>;
-  /** `[damping, 0, 0, 0]` per vertex, from its cloth's material (0 for padding). */
+  /**
+   * `[damping, thickness, friction, attachment distance]` per vertex, from its cloth's material and
+   * attachments (0 for padding).
+   */
   readonly vertexParams: Float32Array<ArrayBuffer>;
+  /** World index of each vertex's long-range attachment anchor, or `NO_ANCHOR`. */
+  readonly vertexAnchor: Uint32Array<ArrayBuffer>;
   /** Stretch constraints of every cloth, merged by color. */
   readonly stretch: MergedConstraints;
   /** Bending constraints of every cloth, merged by color. */
@@ -119,6 +125,7 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
 
   const restState = new Float32Array(4 * vertexCount);
   const vertexParams = new Float32Array(4 * vertexCount);
+  const vertexAnchor = new Uint32Array(Math.max(1, vertexCount)).fill(NO_ANCHOR);
   const clothParams = new Float32Array(4 * Math.max(1, models.length));
   models.forEach((m, c) => clothParams.set([m.material.drag, m.material.lift], 4 * c));
   const triangles = new Uint32Array(4 * triangleCount);
@@ -130,7 +137,12 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
     for (let v = 0; v < m.vertexCount; v++) {
       restState.set(m.restPositions.subarray(3 * v, 3 * v + 3), 4 * (v0 + v));
       restState[4 * (v0 + v) + 3] = m.invMass[v];
-      vertexParams[4 * (v0 + v)] = m.material.damping;
+      const anchor = m.attachments.anchor[v];
+      vertexParams.set(
+        [m.material.damping, m.material.thickness, m.material.friction, m.attachments.distance[v]],
+        4 * (v0 + v),
+      );
+      if (anchor !== NO_ANCHOR) vertexAnchor[v0 + v] = v0 + anchor;
     }
     for (let t = 0; t < m.triangleCount; t++) {
       for (let k = 0; k < 3; k++) triangles[4 * (t0 + t) + k] = v0 + m.triangles[3 * t + k];
@@ -166,6 +178,7 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
     vertexTriangleStart,
     vertexTriangles,
     vertexParams,
+    vertexAnchor,
     clothParams,
     stretch: mergeConstraints(
       models.map((m) => m.stretch),

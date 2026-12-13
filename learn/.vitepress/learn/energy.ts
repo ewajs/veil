@@ -18,11 +18,12 @@ export interface EnergyRun {
 }
 
 /**
- * Drops a `cells` × `cells` cloth, 60 cm wide, hanging from its two top corners, and records its
- * energy every frame for `seconds`.
+ * Drops a `cells` × `cells` cloth, 60 cm wide, hanging from its two top corners (without long-range
+ * attachments), and records its energy every frame for `seconds`.
  */
 export function swingEnergy(material: Material, seconds: number, cells = 10): EnergyRun {
-  const spec = hangingCloth(cells, 0.6, 0, material, 'corners');
+  // Without long-range attachments, which would stop most of the swinging on their own.
+  const spec = { ...hangingCloth(cells, 0.6, 0, material, 'corners'), attachments: false };
   const world = createCpuWorld();
   const cloth = world.addCloth(spec);
   // Lumped masses from the rest shape, as the solver does.
