@@ -159,7 +159,7 @@ export function untangleVertex(
   v: number,
   out: number[],
 ): number {
-  const { triangles, vertexTriangleStart, vertexTriangles, triangleBoundary } = layout;
+  const { triangles, vertexTriangleStart, vertexTriangles, triangleBoundary, restTangled } = layout;
   const count = candidates[stride * v];
   out[0] = out[1] = out[2] = 0;
   let hits = 0;
@@ -285,6 +285,9 @@ export function untangleVertex(
         }
         const hit = pierce(pos, a, b, tri[0], tri[1], tri[2]);
         if (!hit) continue;
+        // A crossing with a vertex of one the rest shape is sewn with: leave it to the sewn shape.
+        if (restTangled[a] || restTangled[b] || restTangled[tri[0]]) continue;
+        if (restTangled[tri[1]] || restTangled[tri[2]]) continue;
         const sign = untangleSign(pos, layout, a, b, hit);
         if (sign === 0) continue;
         const weight = (triangleBoundary[q < 3 ? t : ct] >> e) & 1 ? 1 : 0.5;
@@ -303,6 +306,7 @@ export function untangleVertex(
 }
 
 const push = [0, 0, 0];
+export const STATS = { calls: 0, marked: 0, markedSet: new Map<number, number>() };
 
 /**
  * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
@@ -317,12 +321,15 @@ export function untangleDeltas(
   delta: Float32Array,
 ): void {
   delta.fill(0);
+  STATS.calls++;
   for (let v = 0; v < layout.vertexCount; v++) {
-    if (!(pos[4 * v + 3] > 0)) continue;
+    if (!(pos[4 * v + 3] > 0) || layout.restTangled[v]) continue;
     if (untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
     delta[4 * v] = push[0];
     delta[4 * v + 1] = push[1];
     delta[4 * v + 2] = push[2];
     delta[4 * v + 3] = 1;
+    STATS.marked++;
+    STATS.markedSet.set(v, (STATS.markedSet.get(v) ?? 0) + 1);
   }
 }

@@ -3,6 +3,32 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Seam crossings exempt from untangling (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+Cloth's gate on untangling (veil-gate b42403e) found the hoodie on the hanger at 17–21 ms of GPU
+per frame (4–6 without untangling) and an edge of its hood stretched to 3.26 in the breeze. Its
+rest shape crosses itself at 36 edge–triangle pairs, all within two edges of each other where the
+hood, the front panels and the body meet at the neckline. Untangling pushed about 20 vertices there
+every substep, against the stretch constraints, without ever undoing them. The other tops' crossings
+at rest are far apart (collar through panels, sleeves through body): mesh flaws.
+
+With those exempt (`restTangled`), on Cloth's gate dumps (`harness.timeCloth` and
+`harness.stretchCloth`, the gate's breeze, 6 s):
+
+| Garment                          | Untangling off | Before (all untangled) | With the exemption |
+| -------------------------------- | -------------: | ---------------------: | -----------------: |
+| hoodie, GPU per frame            |        4.92 ms |               13.57 ms |            8.59 ms |
+| hoodie, worst edge stretch       |           1.28 |                   1.50 |               1.28 |
+| hoodie, vertices untangled (CPU) |              – |       about 20/substep |      0 (2.5 s run) |
+| chiffon shirt, crossings at 6 s  |            248 |                     71 |                 71 |
+| chiffon shirt, worst stretch     |           1.42 |                   1.93 |               1.93 |
+
+The chiffon shirt is unchanged (its crossings at rest are far apart, so still undone); its stretch
+with untangling is its collar pulled back out of the panels it was meshed through. The hoodie's
+remaining 3.7 ms is the pass's cost on a layered garment (see the untangling cost below).
+
 ## Untangling (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.

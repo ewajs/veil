@@ -107,6 +107,63 @@ export interface Harness {
    * `test/scenes.ts`) for `frames` frames of 1/60 s without gravity on both worlds.
    */
   tangle(frames: number): Promise<Untangling>;
+  /**
+   * Times a cloth given as plain arrays (a consumer's garment, as Cloth dumps it), on the floor,
+   * in `wind`: GPU world only. Returns clock and `gpuMs` per frame over `frames` frames after one
+   * second, and its crossing edges at the end.
+   */
+  timeCloth(
+    spec: PlainClothSpec,
+    frames: number,
+    world?: WorldOptions,
+    wind?: WindSpec,
+  ): Promise<ClothTiming>;
+  /**
+   * Runs a cloth given as plain arrays on the floor for `seconds`, changing the wind to the next of
+   * `winds` every 2 s, on the GPU world. Returns the worst edge stretch (length over rest length),
+   * read back every 4 frames, when and where it happened, and the crossing edges at the end.
+   */
+  stretchCloth(
+    spec: PlainClothSpec,
+    seconds: number,
+    world?: WorldOptions,
+    winds?: readonly WindSpec[],
+  ): Promise<ClothStretch>;
+}
+
+/** What {@link Harness.stretchCloth} measured. */
+export interface ClothStretch {
+  /** The worst edge's length over its rest length. */
+  readonly worst: number;
+  /** When it happened, seconds. */
+  readonly at: number;
+  /** Its two vertices. */
+  readonly edge: readonly [number, number];
+  /** Crossing edges at the end. */
+  readonly crossings: number;
+}
+
+/** A {@link ClothSpec} with plain arrays, as it survives JSON. */
+export type PlainClothSpec = Omit<
+  ClothSpec,
+  'positions' | 'triangles' | 'pinned' | 'uvs' | 'bendScale' | 'restBending'
+> & {
+  readonly positions: number[];
+  readonly triangles: number[];
+  readonly pinned?: number[];
+  readonly uvs?: number[];
+  readonly bendScale?: number[];
+  readonly restBending?: number[] | 'flat' | 'mesh';
+};
+
+/** What {@link Harness.timeCloth} measured. */
+export interface ClothTiming {
+  /** Clock per frame, ms. */
+  readonly ms: number;
+  /** Mean `FrameStats.gpuMs`, or null without timestamp queries. */
+  readonly gpuMs: number | null;
+  /** Crossing edges at the end. */
+  readonly crossings: number;
 }
 
 /** What {@link Harness.tangle} measured. */
@@ -173,6 +230,20 @@ async function timeFrames(
   world.dispose();
   const gpuMs = gpu.length > 0 ? gpu.reduce((a, b) => a + b, 0) / gpu.length : null;
   return { ms, dispatches, gpuMs };
+}
+
+/** A {@link PlainClothSpec} with typed arrays again. */
+function typedSpec(plain: PlainClothSpec): ClothSpec {
+  const { restBending, ...rest } = plain;
+  return {
+    ...rest,
+    positions: Float32Array.from(plain.positions),
+    triangles: Uint32Array.from(plain.triangles),
+    pinned: plain.pinned && Uint32Array.from(plain.pinned),
+    uvs: plain.uvs && Float32Array.from(plain.uvs),
+    bendScale: plain.bendScale && Float32Array.from(plain.bendScale),
+    restBending: Array.isArray(restBending) ? Uint8Array.from(restBending) : restBending,
+  };
 }
 
 function meanY(p: Float32Array): number {
@@ -293,6 +364,69 @@ window.harness = {
       maxError,
       gpuUpperLowest,
     };
+  },
+  async timeCloth(plain, frames, world = {}, wind) {
+    const spec = typedSpec(plain);
+    const dev = await device();
+    const gpu = await createWorld({ ...world, device: dev });
+    const cloth = gpu.addCloth(spec);
+    gpu.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+    if (wind) gpu.setWind(wind);
+    for (let f = 0; f < 60; f++) gpu.step(1 / 60);
+    await dev.queue.onSubmittedWorkDone();
+    const started = performance.now();
+    const times: number[] = [];
+    for (let f = 0; f < frames; f++) {
+      gpu.step(1 / 60);
+      const g = gpu.stats.gpuMs;
+      if (g !== null) times.push(g);
+    }
+    await dev.queue.onSubmittedWorkDone();
+    const ms = (performance.now() - started) / frames;
+    const p = await gpu.readPositions(cloth);
+    gpu.dispose();
+    return {
+      ms,
+      gpuMs: times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : null,
+      crossings: crossingEdges(spec.triangles, p),
+    };
+  },
+  async stretchCloth(plain, seconds, world = {}, winds = []) {
+    const spec = typedSpec(plain);
+    const dev = await device();
+    const gpu = await createWorld({ ...world, device: dev });
+    const cloth = gpu.addCloth(spec);
+    gpu.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+    const t = spec.triangles;
+    const r = spec.positions;
+    const length = (p: Float32Array, a: number, b: number) =>
+      Math.hypot(p[3 * a] - p[3 * b], p[3 * a + 1] - p[3 * b + 1], p[3 * a + 2] - p[3 * b + 2]);
+    let worst = 0;
+    let at = 0;
+    let edge: [number, number] = [0, 0];
+    let p = r;
+    const frames = Math.round(seconds * 60);
+    for (let f = 0; f < frames; f++) {
+      if (f % 120 === 0 && winds.length > 0)
+        gpu.setWind(winds[Math.min(f / 120, winds.length - 1)]);
+      gpu.step(1 / 60);
+      if (f % 4 !== 3) continue;
+      p = await gpu.readPositions(cloth);
+      for (let i = 0; i < t.length; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = t[i + k];
+          const b = t[i + ((k + 1) % 3)];
+          const ratio = length(p, a, b) / length(r, a, b);
+          if (ratio > worst) {
+            worst = ratio;
+            at = (f + 1) / 60;
+            edge = [a, b];
+          }
+        }
+      }
+    }
+    gpu.dispose();
+    return { worst, at, edge, crossings: crossingEdges(t, p) };
   },
   async timing(sizes, frames) {
     const dev = await device();

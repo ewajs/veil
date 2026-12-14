@@ -91,6 +91,15 @@ together they pull the hole closed, the way a drawstring closes a bag. Those poi
 contacts that substep (contacts would hold them where they are). Once nothing crosses, there's
 nothing to push, and the contacts take over again.
 
+One kind of crossing is left alone: the ones the cloth is sewn with. Where three pieces meet at a
+seam, say a hood, the front panels and the body at a neckline, the mesh can't always keep their
+triangles out of each other right next to the seam, and they cross already at rest. Pushing those
+apart only fights the stretch constraints, which pull them straight back, so untangling pushes
+forever and stretches the small triangles there. So when the cloth is added, Veil looks for edges
+that pass through a triangle at rest within two edges of it, and untangling skips every crossing
+that involves one of their points. A crossing at rest farther apart (a collar meshed through the
+panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes it.
+
 <TangleExplorer />
 
 ## What it doesn't catch
@@ -208,6 +217,11 @@ contour's length, computed over the whole contour; here each piercing gives a di
 neighbors only, and every move has the same length, so the pass needs no contour to be traced and
 works one vertex per thread.
 
+Crossings sewn into the rest shape at seams are exempt: when the cloth is added, every edge that
+passes through a triangle in the rest positions, with an end at most two edges from one of the
+triangle's corners (`SEAM_RINGS`), marks its two ends and the triangle's three corners
+(`restTangled`), and untangling skips the marked vertices and every crossing that involves one.
+
 Most vertices cross nothing, so the tests are ordered from cheap to costly: a candidate is skipped
 when its bounding sphere is farther from the vertex than the vertex's longest edge; a pair of a
 candidate and one of the vertex's triangles, when that triangle has no corner more than
@@ -246,6 +260,7 @@ largest distance from a triangle's center to its corners at rest:
   (`untangleDeltas`).
 - `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`,
   `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` adds the correction.
+- `src/model/restTangle.ts`: the crossings sewn in at seams (`findRestTangled`).
 - `WorldOptions.untangle` in `src/types.ts` turns untangling off.
 - `ClothSpec.selfCollision` in `src/types.ts`; `selfCloth`, `triangleBoundary` and `selfGrid` in
   `src/model/layout.ts`.

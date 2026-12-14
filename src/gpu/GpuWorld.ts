@@ -147,6 +147,7 @@ interface Buffers {
   readonly restState: GPUBuffer;
   /** Per vertex: its cloth plus one if it self-collides, else 0. */
   readonly selfCloth: GPUBuffer;
+  readonly restTangled: GPUBuffer;
   /** Per triangle: which of its edges are on the boundary. */
   readonly triangleBoundary: GPUBuffer;
   /** The sorted (key, triangle) pairs, then each hash bucket's first index. */
@@ -618,6 +619,7 @@ export class GpuWorld extends WorldCore {
       ranges: make('ranges', this.#rangesData(layout), GPUBufferUsage.UNIFORM),
       restState: make('restState', layout.restState, storage),
       selfCloth: make('selfCloth', layout.selfCloth, storage),
+      restTangled: make('restTangled', layout.restTangled, storage),
       triangleBoundary: make('triangleBoundary', layout.triangleBoundary, storage),
       grid: make(
         'grid',
@@ -777,6 +779,7 @@ export class GpuWorld extends WorldCore {
         b.vertexTriangleStart,
         b.vertexTriangles,
         b.selfDelta,
+        b.restTangled,
       ]),
       selfCollide: group('selfCollide', [
         b.pos,

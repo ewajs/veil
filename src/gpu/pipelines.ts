@@ -207,6 +207,7 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
       'storage',
+      'read-only-storage',
     ],
   },
   selfCollide: {

@@ -12,6 +12,7 @@
 @group(0) @binding(5) var<storage, read> vertexTriangleStart: array<u32>;
 @group(0) @binding(6) var<storage, read> vertexTriangles: array<u32>;
 @group(0) @binding(7) var<storage, read_write> selfDelta: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read> restTangled: array<u32>;
 
 struct Piercing {
   hit: bool,
@@ -107,7 +108,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   selfDelta[v] = vec4<f32>(0.0);
-  if (!(pos[v].w > 0.0)) {
+  // Pinned, held, or part of a crossing the rest shape is sewn with.
+  if (!(pos[v].w > 0.0) || restTangled[v] != 0u) {
     return;
   }
   let base = (SELF_CANDIDATES + 1u) * v;
@@ -186,6 +188,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let hit = pierce(a, b, tri.x, tri.y, tri.z);
         if (!hit.hit) {
+          continue;
+        }
+        // A crossing with a vertex of one the rest shape is sewn with: leave it to the sewn shape.
+        if ((restTangled[a] | restTangled[b] | restTangled[tri.x] | restTangled[tri.y] | restTangled[tri.z]) != 0u) {
           continue;
         }
         let s = untangleSign(a, b, hit);
