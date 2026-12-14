@@ -3,6 +3,21 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Chiffon in a breeze: drag for sheer fabrics (Dec 14, 2026)
+
+Cloth's chiffon maxi on the hanger (2,332 vertices, 50 g/m², bending floored at ρgh³), 3 s still,
+then its gate breeze (about 0.85 m/s, gustiness 0.75, direction changing every 2 s) for 6 s, on the
+CPU reference. Mean and largest horizontal shift of the vertices below 0.6 m over the last 4 s:
+
+| Variant                                                            | Mean  | Largest |
+| ------------------------------------------------------------------ | ----- | ------- |
+| chiffon, drag 1.2 (Cloth's preset)                                 | 60 cm | 83 cm   |
+| chiffon, drag 0.5                                                  | 34 cm | 58 cm   |
+| same maxi at 90 g/m², drag 1 (satin's weight, same bending length) | 34 cm | 57 cm   |
+
+The "stiff panel" Cloth saw is the wind pulling a light membrane taut, not bending. The guide's
+wind chapter now says sheer fabrics take a lower drag.
+
 ## Satin crumpling under a grab: bending finer than the mesh (Dec 14, 2026)
 
 Cloth's gate repro: satin slip on the hanger (1,900 vertices, 2.5 cm median edge, 90 g/m², bending
