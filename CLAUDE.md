@@ -77,7 +77,10 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   8× collars; at 3e-4 the 1 cm mesh is 2 cm too soft; 4 mm meshes hang at any stiffness.
   `bendIterations` (world option, default 1) runs the bending colors k times per substep with λ
   accumulated per hinge (`bendLambda`): 4 passes take 1e-3 N·m on 1 cm from 8.5 to 6.0 cm droop
-  (converged ≈ 2.7). Cost grows with N², so it's for stiff parts, not a default.
+  (converged ≈ 2.7). Cost grows with N², so it's for stiff parts, not a default. The opposite
+  limit (Dec 14, 2026): bending length `(B/ρg)^⅓` shorter than an edge makes compressed fabric
+  crumple into one-triangle creases (satin 1e-6 on Cloth's 2.5 cm slip, under a grab; clean at
+  1e-5). Veil doesn't raise bending itself; the guide gives the rule `B ≳ ρ g h³` to callers.
 - **Bending varies per vertex**: `bendScale` (multiplier, hinge = mean of its edge's ends) and
   `restBending` as a per-vertex mask (sewn shape kept where both edge ends are marked), for collars,
   cuffs, hoods. Cloth's adapter maps its `ClothSpec.stiffness` to both.

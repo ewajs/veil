@@ -3,6 +3,25 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Satin crumpling under a grab: bending finer than the mesh (Dec 14, 2026)
+
+Cloth's gate repro: satin slip on the hanger (1,900 vertices, 2.5 cm median edge, 90 g/m², bending
+10⁻⁶ N·m), grabbed 15 cm above the hem and dragged 29 cm right and up in 170 ms, then held. Replayed
+on the CPU reference from Cloth's recorded `grab`/`moveGrab` calls, rendered flat-shaded:
+
+| Variant (held)                                   | Look under the hand                         | Crossings | Worst edge |
+| ------------------------------------------------ | ------------------------------------------- | --------- | ---------- |
+| grab radius 0, 10⁻⁶ N·m                          | a fold, faceted                             | 2         | 1.13       |
+| radius 0.05, 10⁻⁶ N·m                            | crumpled, creases one triangle wide         | 9         | 1.25       |
+| radius 0.05, patch pull ∝ falloff⁴ (softer edge) | same as above                               | 14        | 1.17       |
+| radius 0, 10⁻⁵ N·m                               | a few clean diagonal folds                  | 0         | 1.18       |
+| radius 0.05, 10⁻⁵ N·m                            | clean folds, a little gathering at the hand | 9         | 1.30       |
+
+No edge is squashed below 60 % in any run: the lump is out-of-plane buckling, not compression.
+Satin's bending length is 1.0 cm against 2.5 cm edges; at 10⁻⁵ N·m it is 2.25 cm. Crossings are 0
+1.5 s after release (2 for the first). The patch's shape is not the cause; the guide's "folds finer
+than a triangle" section has the rule ($B \gtrsim \rho g h^3$).
+
 ## Seam crossings exempt from untangling (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
