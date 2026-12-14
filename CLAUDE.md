@@ -125,7 +125,11 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   contour where the surfaces cut (direction from the contour's neighbors only, no tracing); those
   vertices skip the contacts that substep. Its own pass because it needs the vertex→triangle lists
   too (WebGPU guarantees 8 storage buffers per stage). On by default, `untangle: false` in the world
-  options. Only sees crossings within the candidate search's reach (a few cm).
+  options. Only sees crossings within the candidate search's reach (a few cm). Crossings the rest
+  shape already has within 2 edges of their triangle (where pieces meet at a seam: a hood, panels
+  and body at a neckline) are exempt (`restTangled`, found at load): pushing them only fought the
+  stretch constraints, every substep (the gate's hoodie: GPU 5 → 14 ms, edges stretched 3×).
+  Farther ones are mesh flaws (a collar through panels) and get undone.
 - **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
   frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
   the pin.

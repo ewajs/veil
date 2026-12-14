@@ -1,6 +1,7 @@
 import { NO_ANCHOR } from './attachments';
 import { buildSelfGrid, type SelfGrid } from '../sim/selfCollision';
 import type { ClothModel, ConstraintSet } from './cloth';
+import { findRestTangled } from './restTangle';
 
 /**
  * Each cloth's first vertex sits at a multiple of this many vertices in the world's buffers. At
@@ -79,6 +80,11 @@ export interface WorldLayout {
    * doesn't (and for padding).
    */
   readonly selfCloth: Uint32Array<ArrayBuffer>;
+  /**
+   * 1 per vertex that takes part in a crossing the rest shape is sewn with where pieces meet (see
+   * `findRestTangled`), which untangling leaves alone; else 0.
+   */
+  readonly restTangled: Uint32Array<ArrayBuffer>;
   /**
    * Per triangle, which of its edges are on the cloth's boundary (a hem, an opening): bit 0 for the
    * edge from its first corner to its second, bit 1 second to third, bit 2 third to first.
@@ -221,6 +227,14 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
       ranges,
     ),
     selfCloth,
+    restTangled: findRestTangled(
+      restState,
+      triangles,
+      selfCloth,
+      vertexCount,
+      vertexTriangleStart,
+      vertexTriangles,
+    ),
     triangleBoundary,
     selfGrid: buildSelfGrid(restState, triangles, vertexParams, selfCloth),
   };

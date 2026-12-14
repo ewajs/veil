@@ -12,6 +12,7 @@ import {
   SELF_CANDIDATES,
 } from '../src/sim/selfCollision';
 import { pierce, UNTANGLE_STEP, untangleDeltas } from '../src/sim/untangle';
+import type { ClothSpec } from '../src/types';
 import { crossingEdgesOfAll } from './crossings';
 import { run, tangledSheets, TANGLE_HEIGHT } from './scenes';
 
@@ -116,5 +117,44 @@ describe('untangling', () => {
   it('without it, self-collision holds the crossing', () => {
     const { out } = tangle(false, [2]);
     expect(out[1]).toBeGreaterThan(30); // measured 52: each vertex kept on the side it went to
+  });
+});
+
+describe('crossings sewn into the rest shape', () => {
+  /**
+   * A horizontal triangle 0, 1, 2 that edge 3–4 passes through, the edge's triangle 3, 4, 5, and,
+   * when `joined`, a triangle 5, 0, 6 that puts the edge two edges from the triangle, as at a seam.
+   */
+  const pierced = (joined: boolean): ClothSpec => ({
+    positions: Float32Array.from([
+      0, 0, 0, 0.01, 0, 0, 0, 0, 0.01, 0.002, 0.005, 0.002, 0.002, -0.005, 0.002, -0.01, 0, 0.002,
+      -0.01, 0, -0.01,
+    ]),
+    triangles: Uint32Array.from(joined ? [0, 1, 2, 3, 4, 5, 5, 0, 6] : [0, 1, 2, 3, 4, 5]),
+  });
+  const tangled = (spec: ClothSpec) =>
+    Array.from(buildLayout([buildClothModel(spec)]).restTangled.subarray(0, 7));
+
+  it('marks a crossing near its triangle, as where pieces meet at a seam', () => {
+    // Two triangles that cut each other do it along a line with two piercings: edge 3–4 through
+    // triangle 0, 1, 2, and its edge 0–2 through triangle 3, 4, 5. Vertex 6 takes no part.
+    expect(tangled(pierced(true))).toEqual([1, 1, 1, 1, 1, 1, 0]);
+  });
+
+  it('leaves a crossing far from its triangle to untangling: a flaw of the mesh', () => {
+    expect(tangled(pierced(false))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    // The tangled sheets as one mesh: the crossing still comes undone.
+    const [lower, upper] = tangledSheets();
+    const n = lower.positions.length / 3;
+    const one: ClothSpec = {
+      positions: Float32Array.from([...lower.positions, ...upper.positions]),
+      triangles: Uint32Array.from([...lower.triangles, ...upper.triangles.map((v) => v + n)]),
+      pinned: Uint32Array.from([...lower.pinned!, ...upper.pinned!.map((v) => v + n)]),
+    };
+    expect(buildLayout([buildClothModel(one)]).restTangled.every((x) => x === 0)).toBe(true);
+    const world = createCpuWorld({ gravity: [0, 0, 0] });
+    const cloth = world.addCloth(one);
+    run(world, 0.5);
+    expect(crossingEdgesOfAll([[one.triangles, world.positions(cloth)]])).toBe(0);
   });
 });

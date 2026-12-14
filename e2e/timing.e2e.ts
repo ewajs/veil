@@ -26,3 +26,39 @@ test('GPU frame cost: colors against one dispatch per kind', async ({ page }) =>
     expect(r.selfGpuMs!).toBeLessThan(3 * r.selfMs);
   }
 });
+
+/**
+ * A consumer's cloth arrives as plain arrays (Cloth dumps its garments as JSON): the harness times
+ * it and follows its worst stretch. Here a 30 × 30 square hanging from its top corners.
+ */
+test('a cloth given as plain arrays: timed, and its stretch followed', async ({ page }) => {
+  await openHarness(page);
+  const cells = 30;
+  const positions: number[] = [];
+  for (let j = 0; j <= cells; j++) {
+    for (let i = 0; i <= cells; i++) positions.push(i / cells - 0.5, 0.5 + j / cells, 0);
+  }
+  const triangles: number[] = [];
+  for (let j = 0; j < cells; j++) {
+    for (let i = 0; i < cells; i++) {
+      const a = j * (cells + 1) + i;
+      triangles.push(a, a + 1, a + cells + 1, a + 1, a + cells + 2, a + cells + 1);
+    }
+  }
+  const spec = { positions, triangles, pinned: [cells * (cells + 1), (cells + 1) ** 2 - 1] };
+  const wind = { velocity: [0, 0, 2] as [number, number, number], gustiness: 0.5 };
+  const time = await page.evaluate(([s, w]) => window.harness!.timeCloth(s, 60, {}, w), [
+    spec,
+    wind,
+  ] as const);
+  const stretch = await page.evaluate(([s, w]) => window.harness!.stretchCloth(s, 1, {}, [w]), [
+    spec,
+    wind,
+  ] as const);
+  console.log('[timing] plain square', JSON.stringify(time), JSON.stringify(stretch));
+  expect(time.ms).toBeGreaterThan(0);
+  expect(time.crossings).toBe(0);
+  // Hanging from two corners stretches it near the pins, within reason (long-range attachments).
+  expect(stretch.worst).toBeGreaterThan(1);
+  expect(stretch.worst).toBeLessThan(1.5);
+});
