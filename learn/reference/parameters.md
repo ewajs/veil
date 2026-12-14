@@ -58,6 +58,7 @@ measures at rest: use it for fabrics that should stretch under their weight, suc
 | `maxFrameDt`     | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
 | `gravity`        | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
 | `bendIterations` |      | 1               | bending passes per substep, for stiff parts on fine meshes     |
+| `untangle`       |      | `true`          | undo crossed layers (only with self-collision)                 |
 
 ## Self-collision constants
 
@@ -72,6 +73,7 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `SELF_CANDIDATES`       | 32    | candidate triangles kept per vertex                                         |
 | `SELF_PER_CELL`         | 8     | candidates kept per grid cell before merging                                |
 | `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
+| `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
 meshes) at a proportional cost. Extra bending passes help bending alone, at the cost of the bending

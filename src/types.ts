@@ -226,6 +226,12 @@ export interface WorldOptions {
    * {@link DEFAULT_BEND_ITERATIONS}.
    */
   readonly bendIterations?: number;
+  /**
+   * Untangling: where self-collision finds layers already crossed (an edge through a triangle),
+   * their vertices are pushed to shorten the line where the layers cut each other, until they come
+   * apart, instead of being held on the side they went to. Only with self-collision. Default on.
+   */
+  readonly untangle?: boolean;
 }
 
 /** Default bending passes per substep. */

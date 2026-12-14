@@ -85,7 +85,8 @@ for each substep:
   predict      one thread per vertex        save prev; v += h·(g + w·Σforce/3); x += h·v
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
   bend         one dispatch per color       dihedral angle (one thread per inner edge), ×bendIterations
-  selfCollide  one thread per vertex        push out of candidate triangles → selfDelta
+  untangle     one thread per vertex        a vertex of a crossing: 1 mm to shorten it → selfDelta, marked
+  selfCollide  one thread per vertex        unmarked: push out of candidate triangles → selfDelta
   collide      one thread per vertex        + selfDelta; leash to the nearest pin; colliders, friction
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals
@@ -95,8 +96,10 @@ and submits it. Dispatches within one pass run in order, each seeing the previou
 cloth sizes (thousands of vertices) the GPU is limited by how many dispatches it runs, not by the
 arithmetic in each, so the diagnostics overlay (`?debug` in the demo) counts dispatches per frame:
 about 300 at 60 Hz (see [Solving in parallel](../guide/parallel) for the measurements), plus
-about 30 for self-collision (two searches of about 14 dispatches, at a few thousand triangles, and
-one `selfCollide` per substep).
+about 40 for self-collision (two searches of about 14 dispatches, at a few thousand triangles, and
+an `untangle` and a `selfCollide` per substep). Untangling is its own pass because it reads the
+vertex→triangle lists as well: with them, one kernel would need 10 storage buffers, and WebGPU
+guarantees only 8 per shader stage.
 
 `world.stats` (`FrameStats`) gives the last frame's substeps, dispatches and CPU encoding time, and
 `gpuMs`: the compute pass's time on the GPU, from two timestamp queries written at its start and

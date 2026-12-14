@@ -37,6 +37,8 @@ export interface ResolvedOptions {
   readonly gravity: Vec3;
   /** See {@link WorldOptions.bendIterations}. */
   readonly bendIterations: number;
+  /** See {@link WorldOptions.untangle}. */
+  readonly untangle: boolean;
 }
 
 interface ClothEntry {
@@ -109,6 +111,7 @@ export abstract class WorldCore {
       maxFrameDt: options.maxFrameDt ?? DEFAULT_MAX_FRAME_DT,
       gravity: options.gravity ?? DEFAULT_GRAVITY,
       bendIterations: options.bendIterations ?? DEFAULT_BEND_ITERATIONS,
+      untangle: options.untangle ?? true,
     };
     if (!(this.options.substepDt > 0)) throw new Error('[veil] substepDt must be positive');
     const it = this.options.bendIterations;

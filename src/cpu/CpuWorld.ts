@@ -4,10 +4,12 @@ import type { SubstepPlan } from '../sim/schedule';
 import {
   allocateSelfCandidates,
   findSelfCandidates,
+  SELF_CANDIDATES,
   SELF_REFRESH_SUBSTEPS,
   selfCollisionDeltas,
   type SelfCandidates,
 } from '../sim/selfCollision';
+import { untangleDeltas } from '../sim/untangle';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import {
@@ -150,6 +152,11 @@ export class CpuWorld extends WorldCore {
       }
       if (self) {
         const { pos, prev } = this.#state;
+        if (this.options.untangle) {
+          untangleDeltas(pos, this.layout, self.candidates, SELF_CANDIDATES + 1, this.#selfDelta);
+        } else {
+          this.#selfDelta.fill(0);
+        }
         selfCollisionDeltas(pos, prev, this.layout, self.candidates, this.#selfDelta);
       }
       // After the solve, before the leash and the colliders, which win over the hand.

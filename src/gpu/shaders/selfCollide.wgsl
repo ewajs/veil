@@ -24,6 +24,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (v >= params.vertexCount) {
     return;
   }
+  // Part of a crossing (marked by untangle.wgsl): no contact holds it on the side it went to.
+  if (selfDelta[v].w > 0.0) {
+    return;
+  }
   let base = (SELF_CANDIDATES + 1u) * v;
   let count = candidates[base];
   let p = pos[v];

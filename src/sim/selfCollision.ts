@@ -379,7 +379,9 @@ const prevNormal = [0, 0, 0];
 /**
  * Each vertex's self-collision correction for this substep (`selfCollide.wgsl`), into `delta`
  * (`[dx, dy, dz, 0]` per vertex), from the positions now and at the start of the substep. Applied
- * afterwards, by `constrainVertices`, so every vertex reads the same positions.
+ * afterwards, by `constrainVertices`, so every vertex reads the same positions. Runs after
+ * `untangleDeltas`, which fills `delta` and marks the vertices it moves (`w = 1`): those are left
+ * as they are.
  *
  * Against each candidate triangle: the side the vertex is on is the side it was on at the start of
  * the substep (so a vertex that went through is pushed back); if it is closer than its cloth's
@@ -398,11 +400,12 @@ export function selfCollisionDeltas(
 ): void {
   const { triangles, vertexParams, triangleBoundary } = layout;
   const stride = SELF_CANDIDATES + 1;
-  delta.fill(0);
   for (let v = 0; v < layout.vertexCount; v++) {
     const count = candidates[stride * v];
     const wv = pos[4 * v + 3];
     if (count === 0 || !(wv > 0)) continue;
+    // Part of a crossing (marked by untangleDeltas): no contact holds it on the side it went to.
+    if (delta[4 * v + 3] > 0) continue;
     const thickness = vertexParams[4 * v + 1];
     const mu = vertexParams[4 * v + 2];
     const x = pos[4 * v];

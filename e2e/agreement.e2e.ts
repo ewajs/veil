@@ -129,9 +129,11 @@ test.describe('GPU agrees with the CPU reference', () => {
     );
     console.log('[agreement] skirt 0.25 s', JSON.stringify(r));
     expect(r.cpuMoved).toBeGreaterThan(0.05);
-    // Contact branches, as for colliders (see the drape test). Measured: mean 0.08 mm, max 1.4 mm.
+    // Contact branches, as for colliders (see the drape test), and untangling's: a hem vertex that
+    // pokes through for a substep is pushed back on one side and held by contact on the other.
+    // Measured: mean 0.27 mm, max 1.2 cm (before untangling: mean 0.08 mm, max 1.4 mm).
     expect(r.meanError).toBeLessThan(5e-4);
-    expect(r.maxError).toBeLessThan(1e-2);
+    expect(r.maxError).toBeLessThan(2e-2);
   });
 
   test('skirt in a breeze, one second: the GPU keeps it out of itself too', async ({ page }) => {
@@ -157,5 +159,19 @@ test.describe('GPU agrees with the CPU reference', () => {
     // One frame of a chaotic, gusty second: the mean heights have differed by 0.2 to 1.4 cm while
     // the skirt swings by tens of centimeters. A GPU skirt that blew differently would be far off.
     expect(Math.abs(on.cpuMeanY - on.gpuMeanY)).toBeLessThan(0.02);
+  });
+
+  test('a patch pulled through another sheet: the GPU frees it too', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() => window.harness!.tangle(60));
+    console.log('[agreement] tangled sheets 1 s', JSON.stringify(r));
+    // 52 crossing edges, none on the CPU from 1/6 s on; without untangling they stay crossed.
+    // Measured on the GPU: 0, and within 1.1 mm of the CPU.
+    expect(r.startCrossings).toBeGreaterThan(30);
+    expect(r.cpuCrossings).toBe(0);
+    expect(r.gpuCrossings).toBe(0);
+    expect(r.gpuUpperLowest).toBeGreaterThan(1);
+    // Both settle into the same untangled shape (they differ while the crossing comes apart).
+    expect(r.maxError).toBeLessThan(5e-3);
   });
 });

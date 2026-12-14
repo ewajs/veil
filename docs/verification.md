@@ -3,6 +3,42 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Untangling (Dec 13, 2026)
+
+**Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
+
+- **Tangled sheets** (a 5 cm patch of one 30 cm sheet pulled 3 cm through another, no gravity;
+  `test/untangle.test.ts`, `e2e/agreement.e2e.ts`): 52 crossing edges at the start; 0 from 1/6 s on,
+  on the CPU and the GPU, within 0.07 mm of each other after 1 s. With `untangle: false`, 52 for
+  good.
+- **Cloth's exported garments** (the meshes before Cloth's clearance fixes, CPU, 3 s on the
+  hanger):
+
+  | Garment, thickness  | Crossings before / with untangling | Peak stretch before / with |
+  | ------------------- | ---------------------------------: | -------------------------: |
+  | hoodie, 4 mm        |                           200 / 18 |                4.35 / 3.83 |
+  | hoodie, 2 mm        |                             – / 12 |                   – / 1.94 |
+  | chiffon shirt, 4 mm |                             92 / 3 |                2.17 / 2.01 |
+  | chiffon shirt, 2 mm |                           178 / 14 |                1.80 / 1.91 |
+
+- **Skirt in a breeze:** at 3 m/s it ends the second with 0 crossing edges on both CPU and GPU
+  (the test allows up to 40); the CPU unit test's worst count at 2.5 m/s went from 14 to 7. The quarter-second agreement through self-contact is 0.27 mm mean (was 0.08 mm) and 1.2
+  cm at the worst vertex (was 1.4 mm): a hem vertex pushed apart on one side and held by contact on
+  the other. The tolerance on the worst vertex is now 2 cm.
+- **Cost** (`e2e/timing.e2e.ts`, clock per frame with self-collision, the hanging square in wind):
+
+  | Cloth     | Vertices | Without untangling (ms) | With (ms) |
+  | --------- | -------: | ----------------------: | --------: |
+  | 20 × 20   |      441 |                    1.71 |      1.81 |
+  | 40 × 40   |    1,681 |                    2.20 |      2.94 |
+  | 80 × 80   |    6,561 |                    4.96 |      11.1 |
+  | 160 × 160 |   25,921 |                    38.1 |      66.6 |
+
+  Few vertices take part in a crossing (none in this scene), but the pass is latency-bound at one
+  thread per vertex: dropping the work after the plane test brings it to 44 ms at 26k vertices,
+  while fewer full tests, a smaller kernel or a cached loop order did not help. Spreading each
+  vertex's candidates over a workgroup, as the candidate search does, is the next step (milestone 6).
+
 ## GPU time from timestamp queries (Dec 13, 2026)
 
 **Device:** Apple M1 Pro, macOS 15, Chrome 159, WebGPU.
