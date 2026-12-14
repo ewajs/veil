@@ -60,6 +60,24 @@ it's pushed through the fabric and the waist, but no longer sails on its own.
 
 <ShelterExplorer />
 
+## Light fabrics: wind against weight
+
+How far a breeze blows a garment back depends on one ratio: the wind's push per square meter
+against the fabric's weight per square meter. The push of a gentle 0.85 m/s breeze on fabric facing
+it is about $\tfrac12 \rho u^2 C_d \approx 0.44\,C_d$ pascals. Satin at 90 g/m² weighs 0.88 Pa; chiffon
+at 50 g/m² weighs 0.49 Pa. With the same drag coefficient, the breeze moves chiffon about twice as
+far, and that's right: light fabrics do fly.
+
+What goes wrong is the look when wind and weight are close. A membrane pushed by pressure all over
+is pulled taut, like a sail, and its folds flatten: the skirt swings as one smooth tilted panel.
+Real chiffon doesn't, for two reasons Veil can't model directly: air flows through its open weave,
+so it catches far less wind than a closed fabric of the same area, and the air around it ripples
+in eddies smaller than the garment. The first one is in your hands: **sheer fabrics take a lower
+`drag`** (and `lift`). Measured on Cloth's chiffon maxi in a gusty breeze (Dec 14, 2026): with drag
+1.2 the hem moved 60 cm on average; with drag 0.5 it moved 34 cm, the same as the identical maxi in
+satin's weight with drag 1. About 0.5 is a fair start for chiffon, voile or tulle; closed weaves
+stay at 0.8 to 1.3.
+
 ## The precise version
 
 For a triangle of area $A$, unit normal $\mathbf{n}$, and relative wind $\mathbf{u}$ (air velocity
