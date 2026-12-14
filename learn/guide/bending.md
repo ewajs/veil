@@ -67,6 +67,35 @@ length is a few centimeters, as long as a triangle or two, so few hinges have to
 A hanging garment is held mostly by its own weight pulling it straight, so even ten times stiffer
 bending changes its shape only at the folds.
 
+## The other limit: folds finer than a triangle
+
+The opposite problem shows on soft fabrics on coarse meshes. The bending length also sets the size
+of the folds: a fabric pushed together buckles into folds a few bending lengths across. Satin's
+bending length is about a centimeter, so it wants folds a few centimeters wide. A mesh can only
+bend at its edges, though, so a fold has to be at least a couple of triangles wide. When the
+fabric asks for narrower folds than that, the mesh draws each one as a sharp crease, a single row
+of hinges folded hard, and the fabric looks like crumpled paper instead of satin.
+
+It shows wherever fabric is pushed together: under a hand that grabs and drags it, where a hem
+lands on the floor, in a gathered waist. It barely shows on fabric hanging still, since gravity
+keeps that taut.
+
+The rule of thumb: **the bending length should be at least about one edge long**, that is
+$B \gtrsim \rho\, g\, h^3$ for edge length $h$. Measured on Cloth's satin slip (2.5 cm edges,
+90 g/m²), grabbed and dragged 29 cm in 170 ms: at satin's $10^{-6}$ N·m (bending length 1.0 cm) the
+fabric under the hand crumples into creases one triangle wide, whatever the size and softness of
+the hand. At $10^{-5}$ N·m (2.25 cm, about one edge) it makes a few clean folds running from the
+hand. So there are two ways out:
+
+- **A finer mesh**, if the fabric must be that soft: about 1 cm edges for satin, at about six
+  times the vertices.
+- **Stiffer bending on the coarse mesh**, up to about $\rho g h^3$ (1.4·10⁻⁵ N·m for 90 g/m² and
+  2.5 cm). The fabric doesn't get stiffer than the mesh lets it look anyway: those creases were
+  never satin's real folds.
+
+Veil doesn't raise the bending on its own: the material says what the fabric is, and the mesh is
+the caller's choice. The check is one line for whoever picks both.
+
 ## Stiffer parts: collars, cuffs and hoods
 
 A shirt is not one fabric. Its collar and cuffs are interfaced, a hood's shell holds its shape, and

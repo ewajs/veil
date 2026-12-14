@@ -31,7 +31,10 @@ the same at any mesh resolution.
 Bending stiffness is the parameter that most tells fabrics apart visually. Its **bending length**
 $\sqrt[3]{B/(\rho g)}$ with density $\rho$ is a useful check: about 1 cm for satin, 2 cm for
 cotton, 5 cm for denim. Stiff bending on fine meshes has a limit; see
-[Bending](../guide/bending#the-limit-of-one-pass-per-substep).
+[Bending](../guide/bending#the-limit-of-one-pass-per-substep). Soft bending on coarse meshes has the
+opposite one: below $B \approx \rho g h^3$ for edge length $h$ (bending length shorter than an
+edge), compressed fabric crumples into creases one triangle wide; see
+[Bending](../guide/bending#the-other-limit-folds-finer-than-a-triangle).
 
 ## Cloth
 
