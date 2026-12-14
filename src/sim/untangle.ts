@@ -176,65 +176,91 @@ export function untangleVertex(
   const end = vertexTriangleStart[v + 1];
   const cand = [0, 0, 0];
   const own = [0, 0, 0];
-  const dist = (a: number, b: number) =>
-    Math.hypot(
-      at(pos, a, 0) - at(pos, b, 0),
-      at(pos, a, 1) - at(pos, b, 1),
-      at(pos, a, 2) - at(pos, b, 2),
-    );
+  const d = [0, 0, 0];
+  // Allocation-free from here on: this runs for every vertex every substep.
+  const vx = pos[4 * v];
+  const vy = pos[4 * v + 1];
+  const vz = pos[4 * v + 2];
   // How far v's own triangles reach from it: its longest edge.
   let reach = 0;
   for (let k = start; k < end; k++) {
-    for (let e = 0; e < 3; e++)
-      reach = Math.max(reach, dist(v, triangles[4 * vertexTriangles[k] + e]));
+    for (let e = 0; e < 3; e++) {
+      const u = 4 * triangles[4 * vertexTriangles[k] + e];
+      reach = Math.max(reach, Math.hypot(pos[u] - vx, pos[u + 1] - vy, pos[u + 2] - vz));
+    }
   }
   // Each candidate's plane (unit normal, offset), or one no triangle reaches (0, 0, 0, 1) when it is
   // out of reach of v's triangles: the sphere around its center through its farthest corner,
   // against the one around v through its farthest neighbor.
   for (let c = 0; c < count; c++) {
     const ct = candidates[stride * v + 1 + c];
-    for (let e = 0; e < 3; e++) cand[e] = triangles[4 * ct + e];
-    const [i, j, l] = cand;
-    const center = [0, 1, 2].map((k) => (at(pos, i, k) + at(pos, j, k) + at(pos, l, k)) / 3);
-    const from = (u: number) =>
-      Math.hypot(at(pos, u, 0) - center[0], at(pos, u, 1) - center[1], at(pos, u, 2) - center[2]);
-    const e1 = [0, 1, 2].map((k) => at(pos, j, k) - at(pos, i, k));
-    const e2 = [0, 1, 2].map((k) => at(pos, l, k) - at(pos, i, k));
-    const mx = e1[1] * e2[2] - e1[2] * e2[1];
-    const my = e1[2] * e2[0] - e1[0] * e2[2];
-    const mz = e1[0] * e2[1] - e1[1] * e2[0];
+    const i = 4 * triangles[4 * ct];
+    const j = 4 * triangles[4 * ct + 1];
+    const l = 4 * triangles[4 * ct + 2];
+    const cx = (pos[i] + pos[j] + pos[l]) / 3;
+    const cy = (pos[i + 1] + pos[j + 1] + pos[l + 1]) / 3;
+    const cz = (pos[i + 2] + pos[j + 2] + pos[l + 2]) / 3;
+    const radius = Math.max(
+      Math.hypot(pos[i] - cx, pos[i + 1] - cy, pos[i + 2] - cz),
+      Math.hypot(pos[j] - cx, pos[j + 1] - cy, pos[j + 2] - cz),
+      Math.hypot(pos[l] - cx, pos[l + 1] - cy, pos[l + 2] - cz),
+    );
+    const ax = pos[j] - pos[i];
+    const ay = pos[j + 1] - pos[i + 1];
+    const az = pos[j + 2] - pos[i + 2];
+    const bx = pos[l] - pos[i];
+    const by = pos[l + 1] - pos[i + 1];
+    const bz = pos[l + 2] - pos[i + 2];
+    const mx = ay * bz - az * by;
+    const my = az * bx - ax * bz;
+    const mz = ax * by - ay * bx;
     const len = Math.hypot(mx, my, mz);
-    planes.set([0, 0, 0, 1], 4 * c);
-    if (from(v) <= Math.max(from(i), from(j), from(l)) + reach && len > 1e-12) {
-      const [nx, ny, nz] = [mx / len, my / len, mz / len];
-      planes.set([nx, ny, nz, nx * at(pos, i, 0) + ny * at(pos, i, 1) + nz * at(pos, i, 2)], 4 * c);
+    const p = 4 * c;
+    planes[p] = planes[p + 1] = planes[p + 2] = 0;
+    planes[p + 3] = 1;
+    if (Math.hypot(vx - cx, vy - cy, vz - cz) <= radius + reach && len > 1e-12) {
+      planes[p] = mx / len;
+      planes[p + 1] = my / len;
+      planes[p + 2] = mz / len;
+      planes[p + 3] = planes[p] * pos[i] + planes[p + 1] * pos[i + 1] + planes[p + 2] * pos[i + 2];
     }
   }
-  const side = (u: number, c: number) =>
-    at(pos, u, 0) * planes[4 * c] +
-    at(pos, u, 1) * planes[4 * c + 1] +
-    at(pos, u, 2) * planes[4 * c + 2] -
-    planes[4 * c + 3];
   for (let k = start; k < end; k++) {
     const t = vertexTriangles[k];
     for (let e = 0; e < 3; e++) own[e] = triangles[4 * t + e];
+    const o0 = 4 * own[0];
+    const o1 = 4 * own[1];
+    const o2 = 4 * own[2];
     // This triangle's plane, for which of the candidates' edges straddle it.
-    const f1 = [0, 1, 2].map((k) => at(pos, own[1], k) - at(pos, own[0], k));
-    const f2 = [0, 1, 2].map((k) => at(pos, own[2], k) - at(pos, own[0], k));
-    const no = [
-      f1[1] * f2[2] - f1[2] * f2[1],
-      f1[2] * f2[0] - f1[0] * f2[2],
-      f1[0] * f2[1] - f1[1] * f2[0],
-    ];
-    const lo = Math.max(Math.hypot(no[0], no[1], no[2]), 1e-30);
-    const oo =
-      (no[0] * at(pos, own[0], 0) + no[1] * at(pos, own[0], 1) + no[2] * at(pos, own[0], 2)) / lo;
-    const ownSide = (u: number) =>
-      (no[0] * at(pos, u, 0) + no[1] * at(pos, u, 1) + no[2] * at(pos, u, 2)) / lo - oo;
+    const ax = pos[o1] - pos[o0];
+    const ay = pos[o1 + 1] - pos[o0 + 1];
+    const az = pos[o1 + 2] - pos[o0 + 2];
+    const bx = pos[o2] - pos[o0];
+    const by = pos[o2 + 1] - pos[o0 + 1];
+    const bz = pos[o2 + 2] - pos[o0 + 2];
+    let nx = ay * bz - az * by;
+    let ny = az * bx - ax * bz;
+    let nz = ax * by - ay * bx;
+    const lo = Math.max(Math.hypot(nx, ny, nz), 1e-30);
+    nx /= lo;
+    ny /= lo;
+    nz /= lo;
+    const oo = nx * pos[o0] + ny * pos[o0 + 1] + nz * pos[o0 + 2];
     for (let c = 0; c < count; c++) {
-      const d = own.map((u) => side(u, c));
-      const below = d.some((x) => x < -UNTANGLE_PLANE_TOLERANCE);
-      const above = d.some((x) => x > UNTANGLE_PLANE_TOLERANCE);
+      const p = 4 * c;
+      let below = false;
+      let above = false;
+      for (let e = 0; e < 3; e++) {
+        const u = 4 * own[e];
+        const x =
+          pos[u] * planes[p] +
+          pos[u + 1] * planes[p + 1] +
+          pos[u + 2] * planes[p + 2] -
+          planes[p + 3];
+        d[e] = x;
+        if (x < -UNTANGLE_PLANE_TOLERANCE) below = true;
+        if (x > UNTANGLE_PLANE_TOLERANCE) above = true;
+      }
       if (!below || !above) continue;
       const ct = candidates[stride * v + 1 + c];
       for (let e = 0; e < 3; e++) cand[e] = triangles[4 * ct + e];
@@ -247,9 +273,16 @@ export function untangleVertex(
         const a = edge[e];
         const b = edge[(e + 1) % 3];
         if (q < 3 && a !== v && b !== v) continue;
-        if (tri.includes(a) || tri.includes(b)) continue;
+        if (a === tri[0] || a === tri[1] || a === tri[2]) continue;
+        if (b === tri[0] || b === tri[1] || b === tri[2]) continue;
         // The edge must straddle the other triangle's plane.
-        if (q < 3 ? !(d[e] * d[(e + 1) % 3] < 0) : !(ownSide(a) * ownSide(b) < 0)) continue;
+        if (q < 3) {
+          if (!(d[e] * d[(e + 1) % 3] < 0)) continue;
+        } else {
+          const da = nx * pos[4 * a] + ny * pos[4 * a + 1] + nz * pos[4 * a + 2] - oo;
+          const db = nx * pos[4 * b] + ny * pos[4 * b + 1] + nz * pos[4 * b + 2] - oo;
+          if (!(da * db < 0)) continue;
+        }
         const hit = pierce(pos, a, b, tri[0], tri[1], tri[2]);
         if (!hit) continue;
         const sign = untangleSign(pos, layout, a, b, hit);
