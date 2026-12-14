@@ -3,6 +3,29 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Decision gate, with self-collision (Dec 14, 2026)
+
+Measured by the Cloth session on its `veil-gate` branch (21a53be): Veil c21f22c inside Cloth, next
+to Jolt and NeDO. M1 Pro, Chrome, pixel ratio 2. Cloth's adapter caps bending at ρgh³ (the guide's
+"folds finer than a triangle"); chiffon has drag 0.5 and lift 0.25, lace lift 0.3. All 52 of
+Cloth's physics e2e tests pass on Veil.
+
+- Frame rate: 112–120 fps. GPU step 2.4–5.2 ms, worst 7.1 ms (satin shirt in the breeze). Hoodie
+  4.7–5.1 ms (17–21 ms before the seam exemption and the cost work).
+- Crossing edges, at rest / in the breeze / after a quick pull:
+
+  | Garment                               | Crossings                                                   |
+  | ------------------------------------- | ----------------------------------------------------------- |
+  | Jersey tee, cotton tee XL, fitted tee | 0 / 0 / 0                                                   |
+  | Cotton shirt                          | 4 / 4 / 1 (collar; fix on Cloth's side in flight)           |
+  | Chiffon shirt XS                      | 1 / 12 / 1 (210 in the breeze at drag 1.2)                  |
+  | Chiffon maxi                          | 0 / 0 / 0 (57 at drag 1.2)                                  |
+  | Hoodie                                | 32 / 30 / 33, all at the hood seam (exempt from untangling) |
+
+- Cloth's verdict: at least as good as Jolt and NeDO everywhere, better at folds, sway, settling
+  and staying whole after a pull, at Jolt's frame rate. Known gaps: the hood seam's junctions, the
+  shirt collar, presets tuned by eye on one machine, no phone tested yet.
+
 ## Chiffon in a breeze: drag for sheer fabrics (Dec 14, 2026)
 
 Cloth's chiffon maxi on the hanger (2,332 vertices, 50 g/m², bending floored at ρgh³), 3 s still,
