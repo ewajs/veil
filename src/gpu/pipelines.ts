@@ -8,6 +8,7 @@ import {
   SELF_PER_CELL,
   SELF_SORT_BLOCK,
 } from '../sim/selfCollision';
+import { UNTANGLE_MIN_CURVATURE, UNTANGLE_PLANE_TOLERANCE, UNTANGLE_STEP } from '../sim/untangle';
 import { GRAB_PATCH_TIME } from '../model/grabPatch';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
@@ -27,6 +28,7 @@ import selfKeys from './shaders/selfKeys.wgsl?raw';
 import selfSort from './shaders/selfSort.wgsl?raw';
 import selfSortLocal from './shaders/selfSortLocal.wgsl?raw';
 import stretch from './shaders/stretch.wgsl?raw';
+import untangle from './shaders/untangle.wgsl?raw';
 import velocities from './shaders/velocities.wgsl?raw';
 
 /** Threads per workgroup in every kernel. 64 is a safe default on desktop and mobile GPUs. */
@@ -193,6 +195,20 @@ export const KERNELS = {
       'storage',
     ],
   },
+  untangle: {
+    label: 'untangle',
+    source: untangle,
+    bindings: [
+      'params',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+    ],
+  },
   selfCollide: {
     label: 'selfCollide',
     source: `${closest}\n${selfCollide}`,
@@ -243,6 +259,9 @@ function generatedHeader(): string {
     `const SELF_LOOKAHEAD: f32 = ${f32(SELF_LOOKAHEAD)};`,
     `const SELF_MAX_CORRECTION: f32 = ${f32(SELF_MAX_CORRECTION)};`,
     `const SELF_INTERIOR: f32 = ${f32(SELF_INTERIOR)};`,
+    `const UNTANGLE_STEP: f32 = ${f32(UNTANGLE_STEP)};`,
+    `const UNTANGLE_MIN_CURVATURE: f32 = ${f32(UNTANGLE_MIN_CURVATURE)};`,
+    `const UNTANGLE_PLANE_TOLERANCE: f32 = ${f32(UNTANGLE_PLANE_TOLERANCE)};`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,
   ].join('\n');
 }

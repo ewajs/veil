@@ -87,3 +87,15 @@ export function crossingEdges(triangles: Uint32Array, p: Float32Array): number {
   }
   return count;
 }
+
+/** {@link crossingEdges} over several meshes taken as one (each `[triangles, positions]`). */
+export function crossingEdgesOfAll(meshes: readonly [Uint32Array, Float32Array][]): number {
+  const triangles: number[] = [];
+  const positions: number[] = [];
+  for (const [t, p] of meshes) {
+    const base = positions.length / 3;
+    for (const v of t) triangles.push(v + base);
+    for (const x of p) positions.push(x);
+  }
+  return crossingEdges(Uint32Array.from(triangles), Float32Array.from(positions));
+}

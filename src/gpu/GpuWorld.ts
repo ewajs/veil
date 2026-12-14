@@ -470,7 +470,10 @@ export class GpuWorld extends WorldCore {
         // The two whole-set ranges sit after the color runs (see #rangesData).
         run('stretch', [offset, (stretchColors + 2 * bendColors) * stride], stretch.count);
         run('bend', [offset, (stretchColors + 2 * bendColors + 1) * stride], bend.count);
-        if (self.enabled) run('selfCollide', [offset], vertexCount);
+        if (self.enabled) {
+          if (this.options.untangle) run('untangle', [offset], vertexCount);
+          run('selfCollide', [offset], vertexCount);
+        }
         if (patch) run('grabPatch', [offset], patch.vertices.length);
         run('collide', [offset], vertexCount);
         run('velocities', [offset], vertexCount);
@@ -488,7 +491,10 @@ export class GpuWorld extends WorldCore {
           run('bend', [offset, (base + c) * this.#paramsStride], count);
         }
       }
-      if (self.enabled) run('selfCollide', [offset], vertexCount);
+      if (self.enabled) {
+        if (this.options.untangle) run('untangle', [offset], vertexCount);
+        run('selfCollide', [offset], vertexCount);
+      }
       if (patch) run('grabPatch', [offset], patch.vertices.length);
       run('collide', [offset], vertexCount);
       run('velocities', [offset], vertexCount);
@@ -762,6 +768,15 @@ export class GpuWorld extends WorldCore {
         b.restState,
         b.vertexParams,
         b.candidates,
+      ]),
+      untangle: group('untangle', [
+        b.pos,
+        b.triangles,
+        b.candidates,
+        b.triangleBoundary,
+        b.vertexTriangleStart,
+        b.vertexTriangles,
+        b.selfDelta,
       ]),
       selfCollide: group('selfCollide', [
         b.pos,

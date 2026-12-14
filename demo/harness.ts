@@ -13,7 +13,8 @@ import {
   type WorldOptions,
 } from '../src';
 import { EXPERIMENTS } from '../src/gpu/GpuWorld';
-import { crossingEdges } from '../test/crossings';
+import { crossingEdges, crossingEdgesOfAll } from '../test/crossings';
+import { tangledSheets } from '../test/scenes';
 import { SCENES, type SceneId } from './scenes';
 
 /** How far the GPU's positions are from the CPU reference's, meters. */
@@ -101,6 +102,25 @@ export interface Harness {
    * without self-collision), and colored with self-collision.
    */
   timing(sizes: readonly number[], frames: number): Promise<Timing[]>;
+  /**
+   * Steps the tangled sheets (a patch pulled through another sheet; see `tangledSheets` in
+   * `test/scenes.ts`) for `frames` frames of 1/60 s without gravity on both worlds.
+   */
+  tangle(frames: number): Promise<Untangling>;
+}
+
+/** What {@link Harness.tangle} measured. */
+export interface Untangling {
+  /** Crossing edges when it starts. */
+  readonly startCrossings: number;
+  /** Crossing edges at the end, on the GPU. */
+  readonly gpuCrossings: number;
+  /** Crossing edges at the end, on the CPU. */
+  readonly cpuCrossings: number;
+  /** Largest distance between the GPU's and the CPU's vertices at the end, meters. */
+  readonly maxError: number;
+  /** The upper sheet's lowest vertex at the end, on the GPU, meters (the lower sheet is at 1). */
+  readonly gpuUpperLowest: number;
 }
 
 declare global {
@@ -238,6 +258,40 @@ window.harness = {
       gpuMsPerFrame,
       cpuCrossings: crossings ? crossingEdges(spec.triangles, b) : 0,
       gpuCrossings: crossings ? crossingEdges(spec.triangles, a) : 0,
+    };
+  },
+  async tangle(frames) {
+    const specs = tangledSheets();
+    const dev = await device();
+    const gpu = await createWorld({ device: dev, gravity: [0, 0, 0] });
+    const cpu = createCpuWorld({ gravity: [0, 0, 0] });
+    const g = specs.map((s) => gpu.addCloth(s));
+    const c = specs.map((s) => cpu.addCloth(s));
+    const count = (p: Float32Array[]) =>
+      crossingEdgesOfAll(specs.map((s, i) => [s.triangles, p[i]] as [Uint32Array, Float32Array]));
+    const startCrossings = count(specs.map((s) => s.positions));
+    for (let f = 0; f < frames; f++) {
+      gpu.step(1 / 60);
+      cpu.step(1 / 60);
+    }
+    const a = await Promise.all(g.map((h) => gpu.readPositions(h)));
+    const b = c.map((h) => cpu.positions(h));
+    let maxError = 0;
+    a.forEach((p, i) => {
+      for (let k = 0; k < p.length; k += 3) {
+        const d = Math.hypot(p[k] - b[i][k], p[k + 1] - b[i][k + 1], p[k + 2] - b[i][k + 2]);
+        maxError = Math.max(maxError, d);
+      }
+    });
+    let gpuUpperLowest = Infinity;
+    for (let k = 1; k < a[1].length; k += 3) gpuUpperLowest = Math.min(gpuUpperLowest, a[1][k]);
+    gpu.dispose();
+    return {
+      startCrossings,
+      gpuCrossings: count(a),
+      cpuCrossings: count(b),
+      maxError,
+      gpuUpperLowest,
     };
   },
   async timing(sizes, frames) {

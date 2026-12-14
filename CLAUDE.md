@@ -115,8 +115,17 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   `selfCollide` pass pushes each vertex to the side it was on at the substep's start, by its share
   of the gap, with friction; `collide` adds the result before leash and colliders. Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
-  under 15 crossing edges). Not handled: edge–edge crossings (brief hem pokes), folds tighter than
-  a triangle. Cost grows on fine meshes (3 cm look-ahead: 37 ms at 26k vertices); milestone 6.
+  under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead: 37 ms at 26k vertices);
+  milestone 6.
+- **Untangling** (Dec 13, 2026; Volino & Magnenat-Thalmann 2006, intersection contour
+  minimization, simplified): side memory holds crossed layers crossed forever (a yanked fold, a
+  tight fold that snapped through, a sleeve that sank into the body). Every substep before
+  `selfCollide`, an `untangle` pass finds each edge through a candidate triangle and moves its
+  ends and the triangle's corners 1 mm apart along the triangle's normal, the way that shortens the
+  contour where the surfaces cut (direction from the contour's neighbors only, no tracing); those
+  vertices skip the contacts that substep. Its own pass because it needs the vertex→triangle lists
+  too (WebGPU guarantees 8 storage buffers per stage). On by default, `untangle: false` in the world
+  options. Only sees crossings within the candidate search's reach (a few cm).
 - **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
   frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
   the pin.

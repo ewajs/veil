@@ -60,6 +60,14 @@ fine under Veil's MIT license; no code was taken from any of them.
   [Chapter 11](../guide/self-collision).
 - **Ericson (2005).** _Real-Time Collision Detection._ Morgan Kaufmann. The closest point on a
   triangle (section 5.1.5). [Chapter 11](../guide/self-collision).
+- **Volino, Magnenat-Thalmann (2006).** _Resolving Surface Collisions through Intersection Contour
+  Minimization._ ACM Transactions on Graphics 25(3), SIGGRAPH. Undoing intersections by shrinking
+  the contour where two surfaces cut; Veil's untangling is a simplified, per-vertex form.
+  [Chapter 11](../guide/self-collision#untangling).
+- **Baraff, Witkin, Kass (2003).** _Untangling Cloth._ ACM Transactions on Graphics 22(3),
+  SIGGRAPH. The other classic answer, which finds which regions are on the wrong side by tracing
+  intersection paths and lets them pass back; not used, as it needs the whole path traced.
+  [Chapter 11](../guide/self-collision#untangling).
 
 ## Fabric data
 

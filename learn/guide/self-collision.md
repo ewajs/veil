@@ -73,22 +73,47 @@ slide over each other; cotton holds.
 
 <LayersExplorer />
 
+## When layers have already crossed
+
+Keeping each point on the side it was on has a catch. If layers ever do get through each other (a
+hand yanks a fold through, a fold tighter than a triangle snaps shut, a sleeve was sewn a little
+inside the body), self-collision now holds them _crossed_: the point that went through is kept on
+the wrong side, as firmly as it would be kept on the right one. The crossing never comes undone,
+and it shows as fabric poking through fabric, or as a patch stretched where it is caught.
+
+So before the contacts, Veil looks for crossings: an edge of the cloth that passes right through a
+triangle. Where two layers cut each other, the places where edges pierce triangles line up into a
+closed line, like the rim of a hole one sheet makes in the other. Shrink that line to nothing and
+the layers are apart. So the points of every crossing edge and pierced triangle are pushed, a
+millimeter per substep, the way that makes the line shorter: the edge one way across the triangle,
+the triangle's corners the other way. Each has its own small part of the line to shorten, but
+together they pull the hole closed, the way a drawstring closes a bag. Those points skip the
+contacts that substep (contacts would hold them where they are). Once nothing crosses, there's
+nothing to push, and the contacts take over again.
+
+<TangleExplorer />
+
 ## What it doesn't catch
 
 - **An edge slipping between two points.** Self-collision tests points against triangles. Two
-  edges can cross like the arms of an X with no point near a triangle. Between smooth layers that
-  can't last, because a point soon dips under the other layer and is pushed back. At a hem it
-  shows as a brief poke of a millimeter, gone in a substep or two. The explorer counts them.
+  edges can cross like the arms of an X with no point near a triangle. Untangling sees that as an
+  edge through a triangle and undoes it within a few substeps, so at a hem it shows as a brief poke
+  of a millimeter at most. The skirt explorer above counts them.
 - **Folds tighter than a triangle.** A crease sharper than the mesh can draw has its two sides
   closer than a triangle apart. The mesh can't tell such a fold from a flat patch, and it can
-  cross. A finer mesh resolves tighter folds.
-  A free skirt whose inside is sheltered from the wind (see [Wind](./wind)) shows it in strong
-  gusts: nothing holds its front out, so the front crumples onto the back and its hem folds
-  under, with dozens of crossing edges at 3 m/s. In a breeze, or around a body, it doesn't.
+  cross; untangling then undoes it, but it may cross again while the crease lasts. A finer mesh
+  resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
+  [Wind](./wind)) shows it in strong gusts: nothing holds its front out, so the front crumples
+  onto the back and its hem folds under. In a breeze, or around a body, it doesn't.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
-  than about 3.5 m/s can be missed.
+  than about 3.5 m/s can be missed. Untangling brings them back, at 0.6 m/s (a millimeter per
+  substep), so a deep crossing takes a few tenths of a second to undo.
+- **Layers that are not near each other.** Untangling only sees triangles on a point's list of
+  candidates, the ones within a few centimeters. A whole sleeve passed through the body, deeper
+  than that, is too far gone. Meshes should start untangled; untangling is for the crossings that
+  happen along the way.
 
-It costs about 1 ms per frame for a 1,400-vertex skirt on an M1 Pro. A cloth that never folds onto
+On an M1 Pro, self-collision adds about 1.3 ms per frame to a 1,700-vertex cloth, half of it untangling (0.6 ms without), and about 9 ms to a 6,500-vertex one (3 ms without). Untangling can be turned off with `untangle: false` in the world's options. A cloth that never folds onto
 itself, like a flag, can skip it with `selfCollision: false` in `addCloth`.
 
 ## The precise version
@@ -145,6 +170,52 @@ start of the step.
 Pairs that touch at rest are skipped: a point's own triangles, and triangles of its own cloth nearer
 than $h$ at rest (a pleat sewn shut).
 
+### Untangling
+
+Every substep, before the contacts, with positions $\mathbf{x}$: for every edge $\mathbf{a}\mathbf{b}$
+and triangle $T$ (unit normal $\mathbf{n}$) that share no vertex, where the segment passes through
+$T$ at $\mathbf{p}$, the two surfaces cut each other along a contour through $\mathbf{p}$. Its
+neighbors along the contour are where the plane of $T$ cuts the triangles beside the edge: for
+each triangle $\mathbf{a}\mathbf{b}\mathbf{c}$ holding the edge, the point $\mathbf{q}$ where the
+plane crosses $\mathbf{a}\mathbf{c}$ or $\mathbf{b}\mathbf{c}$. With
+
+$$
+\mathbf{g} = \sum_{\mathbf{q}} \frac{\mathbf{p} - \mathbf{q}}{|\mathbf{p} - \mathbf{q}|}
+$$
+
+(the contour's curvature at $\mathbf{p}$, pointing out of its bend), moving the edge by
+$\delta$ along $\mathbf{n}$ moves $\mathbf{p}$ along the plane by $-\delta\,(\mathbf{n}\cdot
+\mathbf{e})^{-1}$ times the edge's part in the plane, with $\mathbf{e} = \mathbf{b} -
+\mathbf{a}$; the contour's length changes at the rate $-(\mathbf{g}\cdot\mathbf{e}) /
+(\mathbf{n}\cdot\mathbf{e})$. So the edge moves along
+
+$$
+s\,\mathbf{n}, \qquad s = \operatorname{sign}\big((\mathbf{g}\cdot\mathbf{e})(\mathbf{n}\cdot
+\mathbf{e})\big),
+$$
+
+and $T$'s corners along $-s\,\mathbf{n}$ (no direction where $|\mathbf{g}| < 10^{-3}$, a straight
+contour). Each vertex sums the directions of the crossings it takes part in (as an end of the
+edge, from its own edges against its candidate triangles; as a corner, from its candidate triangles'
+edges against its own triangles, an inner edge counting half since both its triangles may be
+candidates), and moves $h_u = 1\text{ mm}$ along the sum's direction. Every vertex that takes part
+in a crossing is marked, and the contact pass leaves marked vertices alone that substep; the
+per-vertex pass adds the move like a contact's.
+
+This is intersection contour minimization (Volino & Magnenat-Thalmann 2006) in a simplified,
+translational form: Volino and Magnenat-Thalmann move the surfaces along the gradient of the
+contour's length, computed over the whole contour; here each piercing gives a direction from its
+neighbors only, and every move has the same length, so the pass needs no contour to be traced and
+works one vertex per thread.
+
+Most vertices cross nothing, so the tests are ordered from cheap to costly: a candidate is skipped
+when its bounding sphere is farther from the vertex than the vertex's longest edge; a pair of a
+candidate and one of the vertex's triangles, when that triangle has no corner more than
+$1\,\mu\text{m}$ on each side of the candidate's plane (which skips the neighbors in the same
+smooth sheet); and an edge, when its ends don't straddle the other triangle's plane. Only what
+is left gets the full test. Where the triangulated contour bends inwards, a few vertices move the
+other way (shortening it there means moving outwards); the contour as a whole shrinks.
+
 ### The search
 
 Every 5 substeps (twice per 60 Hz frame), with $h_\text{max}$ the largest thickness and $R$ the
@@ -171,12 +242,15 @@ largest distance from a triangle's center to its corners at rest:
 ::: details Where this lives in the code
 
 - `src/sim/selfCollision.ts`: the grid (`buildSelfGrid`), the search (`findSelfCandidates`) and the
-  contact (`selfCollisionDeltas`), on the CPU.
-- `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`
-  and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` adds the correction.
+  contact (`selfCollisionDeltas`), on the CPU; `src/sim/untangle.ts`: untangling
+  (`untangleDeltas`).
+- `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`,
+  `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` adds the correction.
+- `WorldOptions.untangle` in `src/types.ts` turns untangling off.
 - `ClothSpec.selfCollision` in `src/types.ts`; `selfCloth`, `triangleBoundary` and `selfGrid` in
   `src/model/layout.ts`.
 - The tests: `test/selfCollision.test.ts` (the closest point, the search, sheets stacking, a skirt in
-  a breeze) and the skirt agreement tests in `e2e/agreement.e2e.ts`.
+  a breeze), `test/untangle.test.ts` (the piercing test, the direction of the pushes, the tangled
+  sheets) and the skirt and tangled-sheets agreement tests in `e2e/agreement.e2e.ts`.
 
 :::

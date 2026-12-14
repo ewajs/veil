@@ -186,3 +186,42 @@ export function tube(
   }
   return { positions, triangles: Uint32Array.from(triangles) };
 }
+
+/** Height of the lower of {@link tangledSheets}, meters. */
+export const TANGLE_HEIGHT = 1;
+
+/**
+ * Two sheets `size` wide (`cells` × `cells`) 8 mm apart, held all around their borders, with a patch
+ * of the upper one a third of `size` across already pulled 3 cm down through the lower one: a
+ * crossing that self-collision alone keeps (it holds each vertex on the side it was on). Run without
+ * gravity.
+ */
+export function tangledSheets(cells = 15, size = 0.3): [ClothSpec, ClothSpec] {
+  const make = (x: number, y: number, z: number, dent: number): ClothSpec => {
+    const g = createGrid({
+      width: size,
+      height: size,
+      columns: cells,
+      rows: cells,
+      plane: 'xz',
+      center: [x, y, z],
+    });
+    const radius = size / 6;
+    for (let v = 0; v < g.positions.length / 3; v++) {
+      const d = Math.hypot(g.positions[3 * v], g.positions[3 * v + 2]);
+      if (d < radius) g.positions[3 * v + 1] -= dent * (1 - d / radius);
+    }
+    const border: number[] = [];
+    for (let i = 0; i <= cells; i++) {
+      border.push(i, cells * g.stride + i, i * g.stride, i * g.stride + cells);
+    }
+    return {
+      positions: g.positions,
+      triangles: g.triangles,
+      uvs: g.uvs,
+      pinned: Uint32Array.from(new Set(border)),
+    };
+  };
+  // The upper grid is shifted off the lower one, so no edge lines up with a vertex below it.
+  return [make(0, TANGLE_HEIGHT, 0, 0), make(0.007, TANGLE_HEIGHT + 0.008, 0.004, 0.038)];
+}

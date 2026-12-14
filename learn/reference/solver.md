@@ -24,11 +24,12 @@ tests check that the two agree.
 | 2   | `predict`           | one per vertex       | save `prev`; gather air forces; integrate; move                                               |
 | 3   | `stretch` per color | one per triangle     | warp, weft and shear constraints, in that order                                               |
 | 4   | `bend` per color    | one per inner edge   | dihedral angle constraint (`bendIterations` times)                                            |
-| 5   | `selfCollide`       | one per vertex       | correction against its candidate triangles                                                    |
-| 6   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding)) |
-| 7   | `collide`           | one per vertex       | self-collision correction, long-range attachment (held vertices give way in proportion),      |
+| 5   | `untangle`          | one per vertex       | a vertex of a crossing (edge through triangle): push to shorten the contour, mark it          |
+| 6   | `selfCollide`       | one per vertex       | unmarked vertices: correction against its candidate triangles                                 |
+| 7   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding)) |
+| 8   | `collide`           | one per vertex       | self-collision correction, long-range attachment (held vertices give way in proportion),      |
 |     |                     |                      | then colliders with friction                                                                  |
-| 8   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                  |
+| 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                  |
 
 ### Predict
 
@@ -110,6 +111,13 @@ start, then keep each vertex's 32 nearest triangles (8 per cell at most) within 
 0.5 cm plus 1.5 times how far the two can close in before the next search. The formulas are in
 [Self-collision](../guide/self-collision#the-precise-version).
 
+Before the contacts, **untangling** (on unless `untangle: false`): every vertex that is an end of an
+edge passing through one of its candidate triangles, or a corner of one of its own triangles that a
+candidate's edge passes through, moves 1 mm along the summed directions that shorten the contour
+where the two surfaces cut (a simplified intersection contour minimization, Volino &
+Magnenat-Thalmann 2006), and skips the contacts that substep, which would hold it on the side it
+went to. See [Self-collision](../guide/self-collision#untangling).
+
 ### Collide
 
 One thread per vertex, each writing only itself:
@@ -149,10 +157,13 @@ vertex gathering the unnormalized normals of its triangles through the vertex â†
   differs by millimeters: contact is a branch (in or out, stick or slide), and rounding can send a
   vertex down the other one. A skirt in a breeze agrees to 0.08 mm mean after 0.25 s through
   self-contact; over a second it diverges like any chaotic motion, and both pass through themselves
-  about as little (5 to 40 crossing edges against about 500 without self-collision).
-- **Self-collision.** Points against triangles only: two edges can cross with no point near a
-  triangle (brief pokes of a millimeter at hems), folds tighter than a triangle can cross, and
-  layers closing faster than about 3.5 m/s can be missed.
+  about as little (0 to 40 crossing edges against about 500 without self-collision). A patch
+  pulled through another sheet comes apart on both, and they end within 1.1 mm.
+- **Self-collision.** Points against triangles: two edges can cross with no point near a triangle,
+  folds tighter than a triangle can cross, and layers closing faster than about 3.5 m/s can be
+  missed. Untangling undoes such crossings at 0.6 m/s while the layers are within a few centimeters
+  of each other (on each other's candidate lists); deeper ones (a sleeve meshed through the body)
+  stay.
 - **Convergence.** With one iteration per substep, constraints stiffer than a single pass can
   reach come out softer. The hem of a 1 m cloth hanging from its top edge sags 2.8 cm at 300
   substeps/s, 0.8 cm at 600 and 0.2 cm at 1200 (true value: under 1 mm). Very stiff bending on fine
