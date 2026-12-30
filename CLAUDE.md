@@ -255,13 +255,23 @@ adapter hiding it.
 ## Shared Mac GPU
 
 Other Claude sessions on this Mac (the Cloth repo's workers) run WebGPU tests too, and parallel GPU
-runs skew fps and stall each other. Before any Playwright, browser or GPU run, take the lock:
+runs skew fps and stall each other. Before any Playwright, browser or GPU run, take the lock, in the
+same shell command as the run (Cloth's CLAUDE.md has the same rules):
 
-    until mkdir /private/tmp/claude-501/-Users-ezequielwajs-Repos-misc-cloth/dd183b73-1d9e-522c-8753-3b676dfbde6b/scratchpad/mac-gpu.lock 2>/dev/null; do sleep 15; done
+    (
+      L=/private/tmp/claude-501/mac-gpu.lock
+      mkdir -p "${L%/*}"
+      until mkdir "$L" 2>/dev/null; do sleep 15; done
+      trap 'rm -rf "$L"' EXIT
+      trap 'exit 130' INT TERM HUP
+      echo "<session> <what> $(date +%FT%T)" > "$L/holder"
+      <the run>
+    )
 
-Release it right after, also on failure:
-
-    rmdir /private/tmp/claude-501/-Users-ezequielwajs-Repos-misc-cloth/dd183b73-1d9e-522c-8753-3b676dfbde6b/scratchpad/mac-gpu.lock
+- Set the traps only after `mkdir` succeeds: a waiter killed earlier would delete someone else's
+  lock. The signal trap exits, so an interrupted run can't carry on without the lock.
+- Never break a lock on its age alone (a full e2e can take half an hour on a busy machine). Read
+  `holder` and message that session; remove the lock only if it is gone or says it's done.
 
 Hold it per run, not for hours. Use ports 5491 (dev) and 4517 (e2e preview); Cloth uses 5391 and 4417. Run e2e under `caffeinate -dimsu`. The Linux desktop (`ssh ezequiel@ezequiel-desktop`, RTX 3070
 Ti) is fine for unit tests and builds. Its Chrome runs WebGPU only with `--enable-unsafe-webgpu
