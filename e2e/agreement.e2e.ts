@@ -49,17 +49,20 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.maxError).toBeLessThan(1e-2);
   });
 
-  test('drape over a capsule that turns: same positions', async ({ page }) => {
+  test('sheet on a capsule that turns: same positions', async ({ page }) => {
     await openHarness(page);
+    // Short: from 0.2 s on, the sheet buckles its own way for any rounding (on the CPU, moving its
+    // start by 1 µm changes 0.003 mm here, and 5 mm after 0.5 s). If one side ignored that the
+    // capsule turns, they would end 0.74 mm apart on average.
     const r = await page.evaluate(() =>
-      window.harness!.compare('drape', 30, 1 / 60, {
-        turningCapsule: { center: [0, 0.95, 0], halfLength: 0.1, radius: 0.3, angle: 1 },
+      window.harness!.compare('drape', 10, 1 / 60, {
+        turningCapsule: { center: [0, 0.99, 0], halfLength: 0.1, radius: 0.3, angle: 0.357 },
       }),
     );
-    console.log('[agreement] turning capsule 0.5 s', JSON.stringify(r));
-    expect(r.cpuMoved).toBeGreaterThan(0.1);
-    expect(r.meanError).toBeLessThan(1e-3);
-    expect(r.maxError).toBeLessThan(2e-2);
+    console.log('[agreement] turning capsule 0.17 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.05);
+    expect(r.meanError).toBeLessThan(1e-4);
+    expect(r.maxError).toBeLessThan(1e-3);
   });
 
   test('towel on a rail, dragged by a corner: same positions', async ({ page }) => {
