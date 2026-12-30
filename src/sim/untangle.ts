@@ -19,6 +19,26 @@ import type { WorldLayout } from '../model/layout';
 export const UNTANGLE_STEP = 0.001;
 
 /**
+ * A vertex that has been part of a crossing for more than this many substeps in a row is stuck: its
+ * pushes and the contacts around it undo each other. It then keeps each push for
+ * {@link UNTANGLE_HOLD} substeps.
+ */
+export const UNTANGLE_PATIENCE = 20;
+
+/**
+ * How many substeps in a row a stuck vertex repeats a push for, contacts off, before it looks again.
+ * It carries on that far past the crossing, so the contacts find the layers clearly apart, on their
+ * right sides. At most 15 (see {@link UNTANGLE_AGE_UNIT}).
+ */
+export const UNTANGLE_HOLD = 10;
+
+/**
+ * A marked vertex's `w` is the substeps its push still lasts, this one included, plus this times how
+ * many times in a row it has found itself in a crossing (up to one past {@link UNTANGLE_PATIENCE}).
+ */
+export const UNTANGLE_AGE_UNIT = 16;
+
+/**
  * How far a corner must be from a candidate's plane to count as on one side of it, meters. A
  * triangle with no corner this far on each side can't cross it in a way worth undoing: this skips
  * the neighbors in the same smooth sheet, which lie in the plane give or take rounding.
@@ -297,8 +317,10 @@ const push = [0, 0, 0];
 
 /**
  * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
- * w]` per vertex, `w` 1 where the vertex takes part in a crossing, else all 0). Self-collision
- * (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
+ * w]` per vertex, `w` above 0 where the vertex is untangling, else all 0). `delta` must come in as
+ * the last substep left it: a vertex stuck in a crossing for {@link UNTANGLE_PATIENCE} substeps
+ * keeps each push for {@link UNTANGLE_HOLD} of them ({@link UNTANGLE_AGE_UNIT} says how `w` counts
+ * both). Self-collision (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
  */
 export function untangleDeltas(
   pos: Float32Array,
@@ -307,13 +329,18 @@ export function untangleDeltas(
   stride: number,
   delta: Float32Array,
 ): void {
-  delta.fill(0);
   for (let v = 0; v < layout.vertexCount; v++) {
-    if (!(pos[4 * v + 3] > 0) || layout.restTangled[v]) continue;
-    if (untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
-    delta[4 * v] = push[0];
-    delta[4 * v + 1] = push[1];
-    delta[4 * v + 2] = push[2];
-    delta[4 * v + 3] = 1;
+    const mark = delta[4 * v + 3];
+    const free = pos[4 * v + 3] > 0 && !layout.restTangled[v];
+    if (free && mark % UNTANGLE_AGE_UNIT > 1) {
+      delta[4 * v + 3] = mark - 1;
+      continue;
+    }
+    delta.fill(0, 4 * v, 4 * v + 4);
+    if (!free || untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
+    delta.set(push, 4 * v);
+    const age = Math.min(Math.floor(mark / UNTANGLE_AGE_UNIT), UNTANGLE_PATIENCE) + 1;
+    const hold = age > UNTANGLE_PATIENCE ? UNTANGLE_HOLD : 1;
+    delta[4 * v + 3] = UNTANGLE_AGE_UNIT * age + hold;
   }
 }

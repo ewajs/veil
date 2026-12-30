@@ -11,7 +11,13 @@ import {
   findSelfCandidates,
   SELF_CANDIDATES,
 } from '../src/sim/selfCollision';
-import { pierce, UNTANGLE_STEP, untangleDeltas } from '../src/sim/untangle';
+import {
+  pierce,
+  UNTANGLE_HOLD,
+  UNTANGLE_PATIENCE,
+  UNTANGLE_STEP,
+  untangleDeltas,
+} from '../src/sim/untangle';
 import type { ClothSpec } from '../src/types';
 import { crossingEdgesOfAll, leastGapAbove } from './crossings';
 import { run, tangledSheets, TANGLE_HEIGHT } from './scenes';
@@ -84,6 +90,35 @@ describe('untangling', () => {
     const delta = new Float32Array(pos.length);
     untangleDeltas(pos, layout, candidates, SELF_CANDIDATES + 1, delta);
     expect(delta.every((x) => x === 0)).toBe(true);
+  });
+
+  it('keeps pushing a vertex past the crossing only if it was stuck in it', () => {
+    const layout = buildLayout(tangledSheets().map((s) => buildClothModel(s)));
+    const search = allocateSelfCandidates(layout);
+    const crossed = layout.restState;
+    findSelfCandidates(crossed, new Float32Array(crossed.length), layout, 1 / 120, search);
+    // The same sheets, the upper one lifted clear of the lower one.
+    const apart = crossed.slice();
+    for (let v = layout.ranges[1].vertexStart; v < layout.vertexCount; v++) apart[4 * v + 1] += 0.1;
+    /** How many substeps vertices stay marked once apart, after `substeps` in the crossing. */
+    const lasts = (substeps: number) => {
+      const delta = new Float32Array(crossed.length);
+      const untangle = (pos: Float32Array) =>
+        untangleDeltas(pos, layout, search.candidates, SELF_CANDIDATES + 1, delta);
+      for (let s = 0; s < substeps; s++) untangle(crossed);
+      let left = 0;
+      for (; left < 100; left++) {
+        const before = delta.slice();
+        untangle(apart);
+        if (delta.every((x) => x === 0)) break;
+        // The push stays the same; only the mark counts down.
+        expect(delta.filter((_, i) => i % 4 !== 3)).toEqual(before.filter((_, i) => i % 4 !== 3));
+      }
+      return left;
+    };
+    expect(lasts(1)).toBe(0);
+    expect(lasts(UNTANGLE_PATIENCE)).toBe(0);
+    expect(lasts(UNTANGLE_PATIENCE + 1)).toBe(UNTANGLE_HOLD - 1);
   });
 
   /** The tangled sheets' crossing edges after each of `times` seconds. */

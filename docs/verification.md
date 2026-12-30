@@ -3,6 +3,34 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Vertices stuck in a tangle are pushed clear (Dec 30, 2026)
+
+A vertex in a crossing for more than 20 substeps in a row keeps each untangling push for 10 substeps,
+contacts off. Heaps and pulled garments are chaotic, so one run says nothing: these are averages over
+variations of each scene that weren't used to choose the version, before (e60d7bf) and after. M1 Pro,
+Chrome, on the GPU.
+
+| Scene                                                        |   Before |    After |
+| ------------------------------------------------------------ | -------: | -------: |
+| Heap on the floor (16), speed after 10 s, mean               |  56 mm/s |  12 mm/s |
+| … the fastest of them                                        | 191 mm/s |  54 mm/s |
+| … crossing edges                                             |     10.9 |      1.1 |
+| … GPU time per frame of 10 substeps                          |   6.6 ms |   5.4 ms |
+| Satin shirt pulled three times (20), crossing edges, mean    |       48 |       34 |
+| … shirts that end with more than 30                          |        7 |        1 |
+| Satin maxi in twice the usual breeze (16), crossings, mean   |     17.8 |      2.3 |
+| Free skirt, 2.5 m/s wind (36, CPU), crossings, mean over 3 s |      2.5 |      2.2 |
+| … at its worst moment                                        |      6.3 |      8.6 |
+| Hanging square of 1,681 / 6,561 vertices, clock per frame    | 2.6, 8.6 | 2.6, 8.6 |
+
+**Not solved:** a shirt still passes through itself during the pull (up to about 200 crossing edges
+either way), 8 of 20 still end with some, and some heaps still stir. A free skirt pokes through itself
+slightly more at its worst moment; with its inside sheltered (`innerWind` 0.2), it doesn't (3.5 → 3.1).
+
+Tried and dropped: holding every push, not only stuck vertices' (for 5 substeps, a free skirt in gusts
+pokes through itself two to five times more; for 10, one heap of 16 flew apart at 768 mm/s); keeping the direction
+only while still crossed (no gain: what helps is going past the crossing).
+
 ## Self-collision on finer meshes (Dec 30, 2026)
 
 `e2e/timing.e2e.ts`: a square hanging from its top edge in a 3 m/s wind, clock time per 60 Hz frame (10

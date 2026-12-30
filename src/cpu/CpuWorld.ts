@@ -115,6 +115,8 @@ export class CpuWorld extends WorldCore {
     this.#state.pos.set(rest, a);
     this.#state.prev.set(rest, a);
     this.#state.vel.fill(0, a, b);
+    // Pushes of an untangling under way.
+    this.#selfDelta.fill(0, a, b);
   }
 
   /** @inheritDoc */

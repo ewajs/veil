@@ -363,7 +363,10 @@ export class GpuWorld extends WorldCore {
     const queue = this.#device.queue;
     queue.writeBuffer(b.pos, 4 * start, rest);
     queue.writeBuffer(b.prev, 4 * start, rest);
-    queue.writeBuffer(b.vel, 4 * start, new Float32Array(rest.length));
+    const zeros = new Float32Array(rest.length);
+    queue.writeBuffer(b.vel, 4 * start, zeros);
+    // Pushes of an untangling under way.
+    queue.writeBuffer(b.selfDelta, 4 * start, zeros);
   }
 
   /** @inheritDoc */
@@ -689,7 +692,11 @@ export class GpuWorld extends WorldCore {
         4 * (SELF_CANDIDATES + 1) * layout.vertexCount,
         GPUBufferUsage.STORAGE,
       ),
-      selfDelta: make('selfDelta', 16 * layout.vertexCount, GPUBufferUsage.STORAGE),
+      selfDelta: make(
+        'selfDelta',
+        16 * layout.vertexCount,
+        GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      ),
       selfPush: make('selfPush', 4 * SELF_PUSH_SLOTS * layout.vertexCount, GPUBufferUsage.STORAGE),
       selfSteps: make(
         'selfSteps',

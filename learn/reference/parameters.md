@@ -77,6 +77,8 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `SELF_PER_LANE`         | 8     | candidates each of 32 GPU threads keeps of its share, before merging        |
 | `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
 | `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
+| `UNTANGLE_PATIENCE`     | 20    | substeps in a row in a crossing after which a vertex counts as stuck        |
+| `UNTANGLE_HOLD`         | 10    | substeps a stuck vertex keeps each push for, contacts off                   |
 | `SEAM_RINGS`            | 2     | crossings at rest this many edges apart or fewer count as a seam's, exempt  |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
