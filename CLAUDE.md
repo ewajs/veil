@@ -258,13 +258,18 @@ Other Claude sessions on this Mac (the Cloth repo's workers) run WebGPU tests to
 runs skew fps and stall each other. Before any Playwright, browser or GPU run, take the lock, in the
 same shell command as the run (Cloth's CLAUDE.md has the same rules):
 
-    L=/private/tmp/claude-501/mac-gpu.lock
-    mkdir -p "${L%/*}"
-    until mkdir "$L" 2>/dev/null; do sleep 15; done
-    trap 'rm -rf "$L"' EXIT INT TERM
-    echo "<session> <what> $(date +%FT%T)" > "$L/holder"
+    (
+      L=/private/tmp/claude-501/mac-gpu.lock
+      mkdir -p "${L%/*}"
+      until mkdir "$L" 2>/dev/null; do sleep 15; done
+      trap 'rm -rf "$L"' EXIT
+      trap 'exit 130' INT TERM HUP
+      echo "<session> <what> $(date +%FT%T)" > "$L/holder"
+      <the run>
+    )
 
-- Set the trap only after `mkdir` succeeds: a waiter killed earlier would delete someone else's lock.
+- Set the traps only after `mkdir` succeeds: a waiter killed earlier would delete someone else's
+  lock. The signal trap exits, so an interrupted run can't carry on without the lock.
 - Never break a lock on its age alone (a full e2e can take half an hour on a busy machine). Read
   `holder` and message that session; remove the lock only if it is gone or says it's done.
 
