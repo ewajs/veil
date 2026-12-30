@@ -7,6 +7,7 @@ import { COLLIDER_FLOATS } from '../sim/colliders';
 import {
   SELF_CANDIDATES,
   SELF_GROUP_VERTICES,
+  SELF_PUSH_SLOTS,
   SELF_REFRESH_SUBSTEPS,
   SELF_SORT_BLOCK,
   type SelfGrid,
@@ -154,8 +155,10 @@ interface Buffers {
   readonly grid: GPUBuffer;
   /** Per vertex: a count, then up to `SELF_CANDIDATES` triangles. */
   readonly candidates: GPUBuffer;
-  /** Per vertex: this substep's self-collision correction (zero without self-collision). */
+  /** Per vertex: this substep's untangling move, marked where there is one. */
   readonly selfDelta: GPUBuffer;
+  /** Per vertex: the sums of its self-contacts' pushes, `SELF_PUSH_SLOTS` whole numbers. */
+  readonly selfPush: GPUBuffer;
   /** `SelfStep` uniforms: the sort passes, then one per candidate search of a frame. */
   readonly selfSteps: GPUBuffer;
   /** A soft grab's patch: per vertex, its world index (bitcast) and how firmly it is held. */
@@ -632,6 +635,7 @@ export class GpuWorld extends WorldCore {
         GPUBufferUsage.STORAGE,
       ),
       selfDelta: make('selfDelta', 16 * layout.vertexCount, GPUBufferUsage.STORAGE),
+      selfPush: make('selfPush', 4 * SELF_PUSH_SLOTS * layout.vertexCount, GPUBufferUsage.STORAGE),
       selfSteps: make(
         'selfSteps',
         new Uint8Array(this.#selfStepsData),
@@ -756,6 +760,7 @@ export class GpuWorld extends WorldCore {
         this.#colliders,
         b.selfDelta,
         b.restState,
+        b.selfPush,
       ]),
       selfKeys: group('selfKeys', [b.pos, b.triangles, b.selfCloth, b.grid]),
       selfSort: group('selfSort', [b.grid]),
@@ -789,6 +794,7 @@ export class GpuWorld extends WorldCore {
         b.vertexParams,
         b.triangleBoundary,
         b.selfDelta,
+        b.selfPush,
       ]),
       grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),

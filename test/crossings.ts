@@ -99,3 +99,31 @@ export function crossingEdgesOfAll(meshes: readonly [Uint32Array, Float32Array][
   }
   return crossingEdges(Uint32Array.from(triangles), Float32Array.from(positions));
 }
+
+/**
+ * How far the points of `upper` are above the sheet `triangles`, `lower`, where that is least,
+ * meters: straight up, at the points over or under the sheet. Negative if any is below it.
+ */
+export function leastGapAbove(
+  triangles: Uint32Array,
+  lower: Float32Array,
+  upper: Float32Array,
+): number {
+  let least = Infinity;
+  for (let i = 0; i < upper.length; i += 3) {
+    const [x, y, z] = upper.subarray(i, i + 3);
+    for (let t = 0; t < triangles.length; t += 3) {
+      const [a, b, c] = [3 * triangles[t], 3 * triangles[t + 1], 3 * triangles[t + 2]];
+      // The point's barycentric coordinates in the triangle, both seen from above.
+      const [ux, uz] = [lower[b] - lower[a], lower[b + 2] - lower[a + 2]];
+      const [vx, vz] = [lower[c] - lower[a], lower[c + 2] - lower[a + 2]];
+      const area = ux * vz - vx * uz;
+      const u = ((x - lower[a]) * vz - vx * (z - lower[a + 2])) / area;
+      const v = (ux * (z - lower[a + 2]) - (x - lower[a]) * uz) / area;
+      if (!(u >= 0 && v >= 0 && u + v <= 1)) continue;
+      const height = (1 - u - v) * lower[a + 1] + u * lower[b + 1] + v * lower[c + 1];
+      least = Math.min(least, y - height);
+    }
+  }
+  return least;
+}

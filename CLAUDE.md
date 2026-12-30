@@ -84,9 +84,10 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
 - **Bending varies per vertex**: `bendScale` (multiplier, hinge = mean of its edge's ends) and
   `restBending` as a per-vertex mask (sewn shape kept where both edge ends are marked), for collars,
   cuffs, hoods. Cloth's adapter maps its `ClothSpec.stiffness` to both.
-- **No atomics in shaders**, in particular no `atomicCompareExchangeWeak`: WebKit's Metal backend
-  miscompiles it (see Cloth's `webkitShaderPatch.ts`). Scatter is done as gather (each vertex reads its
-  triangles through a vertex→triangle CSR list).
+- **No `atomicCompareExchangeWeak` in shaders**: WebKit's Metal backend miscompiles it (see Cloth's
+  `webkitShaderPatch.ts`). Scatter is done as gather (each vertex reads its triangles through a
+  vertex→triangle CSR list), except the self-contacts' pushes, summed with `atomicAdd`/`atomicMax`
+  on integers (order-independent, so still deterministic).
 - **Wind as per-triangle aerodynamics, not a uniform push.** Each triangle gets drag and lift from its
   area, its normal and the relative wind velocity (two-sided, configurable coefficients; Keckeisen et
   al. 2004), computed per triangle and gathered per vertex. Gusts travel across the cloth (a function
@@ -115,8 +116,14 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   vertex's 32 nearest triangles within thickness + 5 mm + 1.5 × how far the two close in before the
   next search (relative speed, capped at 3 cm); 32 GPU threads per vertex scan its 27 cells (one
   thread per vertex was latency-bound: 4.3 → 3.0 ms on the 1.4k-vertex skirt). Every substep a
-  `selfCollide` pass pushes each vertex to the side it was on at the substep's start, by its share
-  of the gap, with friction; `collide` adds the result before leash and colliders. Past a hem
+  `selfCollide` pass pushes each vertex to the side it was on at the substep's start and the
+  triangle's corners the other way, with friction; `collide` applies the sums before leash and
+  colliders. **Contacts must be reciprocal** (Dec 2026): pushing only the vertex fed motion in
+  forever (Cloth's satin maxi on the form: 15.8 → 3.9 mm/s after 8 s, CPU). One scale per contact, 1 / the largest
+  contact count of its four vertices, keeps action equal to reaction; averaging per vertex doesn't
+  (stayed at 11). Overlap from before the substep adds no velocity past 0.2 m/s, or stacked layers
+  buzz. Floor heaps still stir (~60 mm/s, from 110–180): their tight folds keep crossing and
+  untangling; softer or velocity-free untangling makes it worse. Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
   under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead: 37 ms at 26k vertices);
   milestone 6.

@@ -6,6 +6,7 @@
 import { NO_ANCHOR } from '../model/attachments';
 import type { MergedConstraints, WorldLayout } from '../model/layout';
 import { collideVertex } from '../sim/colliders';
+import { applySelfPush } from '../sim/selfCollision';
 import { dihedralAngle } from '../sim/bend';
 import { stretchConstraint, StretchKind } from '../sim/stretch';
 import { windAt } from '../sim/wind';
@@ -374,8 +375,8 @@ export function solveBend(
 /**
  * Per-vertex constraints (`collide.wgsl`), after stretch and bending, one vertex at a time:
  *
- * 0. Self-collision: add the vertex's correction from `selfDelta` (see `selfCollisionDeltas`), when
- *    given.
+ * 0. Self-collision, when given: add the vertex's untangling move (`self.delta`, see
+ *    `untangleDeltas`) and its contacts' push (`self.push`, see `applySelfPush`).
  * 1. Long-range attachment: if the vertex is farther from its anchor (its nearest pinned vertex)
  *    than their distance along the fabric at rest, pull it straight back to that distance.
  * 2. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
@@ -387,7 +388,7 @@ export function constrainVertices(
   state: CpuState,
   layout: WorldLayout,
   p: SubstepParams,
-  selfDelta: Float32Array | null = null,
+  self: { readonly delta: Float32Array; readonly push: Int32Array } | null = null,
 ): void {
   const { pos, prev } = state;
   const { vertexParams, vertexAnchor } = layout;
@@ -395,10 +396,11 @@ export function constrainVertices(
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
     if (pos[o + 3] <= 0) continue;
-    if (selfDelta) {
-      pos[o] += selfDelta[o];
-      pos[o + 1] += selfDelta[o + 1];
-      pos[o + 2] += selfDelta[o + 2];
+    if (self) {
+      pos[o] += self.delta[o];
+      pos[o + 1] += self.delta[o + 1];
+      pos[o + 2] += self.delta[o + 2];
+      applySelfPush(pos, prev, self.push, i);
     }
     const anchor = vertexAnchor[i];
     if (anchor !== NO_ANCHOR) {

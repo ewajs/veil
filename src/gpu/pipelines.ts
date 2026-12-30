@@ -6,6 +6,9 @@ import {
   SELF_MAX_CORRECTION,
   SELF_MIN_MARGIN,
   SELF_PER_CELL,
+  SELF_PUSH_SLOTS,
+  SELF_PUSH_UNITS,
+  SELF_SEPARATION_SPEED,
   SELF_SORT_BLOCK,
 } from '../sim/selfCollision';
 import { UNTANGLE_MIN_CURVATURE, UNTANGLE_PLANE_TOLERANCE, UNTANGLE_STEP } from '../sim/untangle';
@@ -121,12 +124,13 @@ export const KERNELS = {
     bindings: [
       'params',
       'storage',
-      'read-only-storage',
+      'storage',
       'read-only-storage',
       'read-only-storage',
       'uniform',
       'read-only-storage',
       'read-only-storage',
+      'storage',
     ],
   },
   grabPatch: {
@@ -221,6 +225,7 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
       'read-only-storage',
+      'read-only-storage',
       'storage',
     ],
   },
@@ -259,6 +264,9 @@ function generatedHeader(): string {
     `const SELF_MIN_MARGIN: f32 = ${f32(SELF_MIN_MARGIN)};`,
     `const SELF_LOOKAHEAD: f32 = ${f32(SELF_LOOKAHEAD)};`,
     `const SELF_MAX_CORRECTION: f32 = ${f32(SELF_MAX_CORRECTION)};`,
+    `const SELF_PUSH_SLOTS: u32 = ${SELF_PUSH_SLOTS}u;`,
+    `const SELF_PUSH_UNITS: f32 = ${f32(SELF_PUSH_UNITS)};`,
+    `const SELF_SEPARATION_SPEED: f32 = ${f32(SELF_SEPARATION_SPEED)};`,
     `const SELF_INTERIOR: f32 = ${f32(SELF_INTERIOR)};`,
     `const UNTANGLE_STEP: f32 = ${f32(UNTANGLE_STEP)};`,
     `const UNTANGLE_MIN_CURVATURE: f32 = ${f32(UNTANGLE_MIN_CURVATURE)};`,

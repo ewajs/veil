@@ -6,12 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../src/cpu/CpuWorld';
 import { createGrid } from '../src/meshes/grid';
 import { buildClothModel } from '../src/model/cloth';
-import { buildLayout } from '../src/model/layout';
+import { buildLayout, type WorldLayout } from '../src/model/layout';
 import {
   allocateSelfCandidates,
+  applySelfPush,
   closestOnTriangle,
   findSelfCandidates,
   SELF_CANDIDATES,
+  SELF_PUSH_SLOTS,
+  selfCollisionPushes,
   type ClosestPoint,
 } from '../src/sim/selfCollision';
 import type { ClothSpec } from '../src/types';
@@ -66,15 +69,21 @@ describe('closest point on a triangle', () => {
   });
 });
 
+/** The candidates of every vertex of a world at rest. */
+function findIn(layout: WorldLayout) {
+  const out = allocateSelfCandidates(layout);
+  const vel = new Float32Array(layout.restState.length);
+  findSelfCandidates(layout.restState, vel, layout, 1 / 120, out);
+  return out;
+}
+
 describe('candidates', () => {
   /** Two parallel sheets 1 cm apart, as one world; returns the candidates of every vertex. */
   function twoLayers(gap: number, secondCollides = true) {
     const a = buildClothModel(sheet(0.1, 4, [0, 0, 0]));
     const b = buildClothModel({ ...sheet(0.1, 4, [0, gap, 0]), selfCollision: secondCollides });
     const layout = buildLayout([a, b]);
-    const out = allocateSelfCandidates(layout);
-    const vel = new Float32Array(layout.restState.length);
-    findSelfCandidates(layout.restState, vel, layout, 1 / 120, out);
+    const out = findIn(layout);
     const list = (v: number) => {
       const base = (SELF_CANDIDATES + 1) * v;
       return Array.from(out.candidates.subarray(base + 1, base + 1 + out.candidates[base]));
@@ -114,20 +123,60 @@ describe('self-collision', () => {
       const lower = world.addCloth({ ...sheet(0.4, 16, [0, THICKNESS, 0]), selfCollision: self });
       const upper = world.addCloth({ ...sheet(0.3, 12, [0.03, 0.1, 0.02]), selfCollision: self });
       world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
-      let low = Infinity;
-      run(world, 1.5, () => {
+      const lowest = () => {
         const p = world.positions(upper);
-        for (let i = 1; i < p.length; i += 3) low = Math.min(low, p[i]);
+        let y = Infinity;
+        for (let i = 1; i < p.length; i += 3) y = Math.min(y, p[i]);
+        return y;
+      };
+      let low = Infinity;
+      run(world, 3, () => {
+        low = Math.min(low, lowest());
       });
       if (self) {
-        // Measured 5.8 mm: on top of the lower sheet, which lies at 3 mm.
-        expect(low).toBeGreaterThan(1.8 * THICKNESS);
+        // It lands at 1.3 m/s, over 2 mm per substep: the layers give, but stay apart. Measured
+        // 4.45 mm; the lower sheet lies at 3 mm.
+        expect(low).toBeGreaterThan(1.4 * THICKNESS);
+        // Then it rests on top. Measured 5.84 mm.
+        expect(lowest()).toBeGreaterThan(1.9 * THICKNESS);
         const p = world.positions(lower);
         for (let i = 1; i < p.length; i += 3) expect(p[i]).toBeCloseTo(THICKNESS, 4);
         expect(meanSpeed(world.velocities(upper))).toBeLessThan(1e-3); // and comes to rest
       } else {
         expect(low).toBeLessThan(THICKNESS + 1e-4); // straight through, onto the floor
       }
+    }
+  });
+
+  it('pushes both ways: contacts move the layers apart but not their center of mass', () => {
+    // Two sheets 1 mm apart, a third of their thickness, the lower one 1 cm wider all around.
+    const layout = buildLayout([
+      buildClothModel(sheet(0.12, 5, [0, 0, 0])),
+      buildClothModel(sheet(0.1, 4, [0.003, 0.001, 0.002])),
+    ]);
+    const rest = layout.restState;
+    const { candidates } = findIn(layout);
+    const delta = new Float32Array(rest.length);
+    const push = new Int32Array(SELF_PUSH_SLOTS * layout.vertexCount);
+    // The first pass counts the contacts of each vertex, the second shares the pushes by them.
+    let [pos, prev] = [rest.slice(), rest.slice()];
+    for (let pass = 0; pass < 2; pass++) {
+      [pos, prev] = [rest.slice(), rest.slice()];
+      selfCollisionPushes(pos, prev, layout, candidates, delta, push, 1 / 600);
+      for (let v = 0; v < layout.vertexCount; v++) applySelfPush(pos, prev, push, v);
+    }
+    /** Mass times vertical move, summed over a sheet. */
+    const moved = (cloth: number, now: Float32Array) => {
+      const { vertexStart, vertexCount } = layout.ranges[cloth];
+      let sum = 0;
+      for (let v = vertexStart; v < vertexStart + vertexCount; v++) {
+        sum += (now[4 * v + 1] - rest[4 * v + 1]) / rest[4 * v + 3];
+      }
+      return sum;
+    };
+    for (const now of [pos, prev]) {
+      expect(moved(1, now)).toBeGreaterThan(0);
+      expect(moved(0, now) / moved(1, now)).toBeCloseTo(-1, 3);
     }
   });
 

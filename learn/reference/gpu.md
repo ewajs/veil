@@ -45,12 +45,18 @@ is copied across on the GPU, so they carry on moving.
 | `triangleBoundary`    | `array<u32>`       | triangle  | which of its edges are on the boundary (3 bits)                        |
 | `grid`                | `array<u32>`       | —         | sorted (bucket, triangle) pairs, then each bucket's first index        |
 | `candidates`          | `array<u32>`       | vertex×33 | candidate count, then up to 32 triangles                               |
-| `selfDelta`           | `array<vec4<f32>>` | vertex    | this substep's self-collision correction                               |
+| `selfDelta`           | `array<vec4<f32>>` | vertex    | this substep's untangling move; `w` 1 if part of a crossing            |
+| `selfPush`            | `array<i32>`       | vertex×9  | its contacts' pushes, summed atomically (see below)                    |
 | `selfSteps`           | uniform `SelfStep` | pass      | cell size, reach, hash mask, sort length; look-ahead time or sort step |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
-Veil's shaders use no atomics at all: WebKit's Metal backend miscompiles
-`atomicCompareExchangeWeak`, which kept NeDO off iPhones in the Cloth demo.
+The one exception is `selfPush`: a self-contact pushes its vertex and, the other way, the corners of
+the triangle, so many threads push one vertex. Each vertex has nine integers: the push (three, in
+units of 2⁻²⁸ m), the part of it that adds no velocity (three), how many contacts it is in, how many
+share its pushes, and the largest single push. `selfCollide` adds to them with `atomicAdd` and
+`atomicMax`; whole numbers make the total independent of the order. `collide` binds the same buffer
+as plain integers, applies the sums and clears them. No shader uses `atomicCompareExchangeWeak`,
+which WebKit's Metal backend miscompiles (it kept NeDO off iPhones in the Cloth demo).
 
 `colliders` is rewritten once per frame: up to 64 colliders, each 20 floats (`kind`, `friction`,
 `radius`, padding, then two points for the pose at the last frame and two for the new one; a plane's
@@ -86,8 +92,8 @@ for each substep:
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
   bend         one dispatch per color       dihedral angle (one thread per inner edge), ×bendIterations
   untangle     one thread per vertex        a vertex of a crossing: 1 mm to shorten it → selfDelta, marked
-  selfCollide  one thread per vertex        unmarked: push out of candidate triangles → selfDelta
-  collide      one thread per vertex        + selfDelta; leash to the nearest pin; colliders, friction
+  selfCollide  one thread per vertex        push it and its candidate triangles apart → selfPush
+  collide      one thread per vertex        + selfDelta, selfPush; leash to the nearest pin; colliders, friction
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals
 ```
@@ -109,7 +115,7 @@ adapter offers; `createWorld`'s caller otherwise asks for it) and is null withou
 timestamps to 0.1 ms. Frames can overlap on the GPU, so a pass's time can be longer than the time
 per frame a clock measures over many frames: on an M1 Pro, 2.2 against 1.6 ms at 441 vertices.
 
-The self-collision search needs no atomics either. Buckets aren't filled as lists (that would need
+The self-collision search needs no atomics. Buckets aren't filled as lists (that would need
 atomic counters); the pairs are sorted so each bucket's triangles sit together, and `selfCells`
 writes each bucket's first index. It never clears the table: a reader trusts a start only if the
 pair there has that bucket and the pair before it doesn't, so a stale entry from an earlier search

@@ -13,7 +13,7 @@ import {
 } from '../src/sim/selfCollision';
 import { pierce, UNTANGLE_STEP, untangleDeltas } from '../src/sim/untangle';
 import type { ClothSpec } from '../src/types';
-import { crossingEdgesOfAll } from './crossings';
+import { crossingEdgesOfAll, leastGapAbove } from './crossings';
 import { run, tangledSheets, TANGLE_HEIGHT } from './scenes';
 
 describe('pierce', () => {
@@ -104,14 +104,16 @@ describe('untangling', () => {
       t = time;
       out.push(crossings());
     }
-    return { out, upper: world.positions(b) };
+    return { out, lower: world.positions(a), upper: world.positions(b) };
   };
 
   it('frees a patch pulled through another sheet', () => {
-    const { out, upper } = tangle(true, [0.5, 2]);
+    const { out, lower, upper } = tangle(true, [0.5, 2]);
     expect(out[0]).toBeGreaterThan(30); // measured 52
     expect(out.slice(1)).toEqual([0, 0]); // measured 0 from 1/6 s on
-    for (let i = 1; i < upper.length; i += 3) expect(upper[i]).toBeGreaterThan(TANGLE_HEIGHT);
+    // Both sheets are baggy and swing together, so against each other, not where they started: every
+    // vertex of the upper one ends above the lower one. Measured 2.98 mm, the thickness.
+    expect(leastGapAbove(tangledSheets()[0].triangles, lower, upper)).toBeGreaterThan(0.0025);
   });
 
   it('without it, self-collision holds the crossing', () => {
