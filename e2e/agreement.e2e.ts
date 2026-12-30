@@ -49,6 +49,19 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.maxError).toBeLessThan(1e-2);
   });
 
+  test('drape over a capsule that turns: same positions', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() =>
+      window.harness!.compare('drape', 30, 1 / 60, {
+        turningCapsule: { center: [0, 0.95, 0], halfLength: 0.1, radius: 0.3, angle: 1 },
+      }),
+    );
+    console.log('[agreement] turning capsule 0.5 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.1);
+    expect(r.meanError).toBeLessThan(1e-3);
+    expect(r.maxError).toBeLessThan(2e-2);
+  });
+
   test('towel on a rail, dragged by a corner: same positions', async ({ page }) => {
     await openHarness(page);
     const r = await page.evaluate(() =>

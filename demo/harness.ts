@@ -6,6 +6,8 @@ import {
   createCpuWorld,
   createGrid,
   createWorld,
+  type ColliderHandle,
+  type ColliderSpec,
   type ClothSpec,
   type Material,
   type Vec3,
@@ -77,6 +79,16 @@ export interface CompareOptions {
   readonly drag?: { readonly vertex: number; readonly by: Vec3; readonly radius?: number };
   /** Move every pin of the scene's cloth in a straight line by this much over the run, meters. */
   readonly movePins?: Vec3;
+  /**
+   * Put a horizontal capsule in place of the scene's colliders, centered at `center`, and turn it
+   * about the vertical by `angle` radians over the run. Its friction is 1.
+   */
+  readonly turningCapsule?: {
+    readonly center: Vec3;
+    readonly halfLength: number;
+    readonly radius: number;
+    readonly angle: number;
+  };
   /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
   readonly bendScale?: number;
   /** Self-collision for the scene's cloth (see `ClothSpec.selfCollision`). Default on. */
@@ -259,7 +271,17 @@ window.harness = {
     id,
     frames,
     frameDt,
-    { world = {}, wind, drag, movePins, bendScale, selfCollision, crossings, material } = {},
+    {
+      world = {},
+      wind,
+      drag,
+      movePins,
+      turningCapsule,
+      bendScale,
+      selfCollision,
+      crossings,
+      material,
+    } = {},
   ) {
     const scene = SCENES[id]();
     const spec: ClothSpec = {
@@ -276,9 +298,28 @@ window.harness = {
     const cpu = createCpuWorld(world);
     const g = gpu.addCloth(spec);
     const c = cpu.addCloth(spec);
-    for (const collider of scene.colliders) {
-      gpu.addCollider(collider);
-      cpu.addCollider(collider);
+    // The turning capsule's pose after frame f (0 = where it starts).
+    const capsuleAt = (f: number): ColliderSpec => {
+      const {
+        center: [x, y, z],
+        halfLength,
+        radius,
+        angle,
+      } = turningCapsule!;
+      const a = (angle * f) / frames;
+      const [dx, dz] = [halfLength * Math.cos(a), -halfLength * Math.sin(a)];
+      return {
+        kind: 'capsule',
+        a: [x - dx, y, z - dz],
+        b: [x + dx, y, z + dz],
+        radius,
+        friction: 1,
+      };
+    };
+    const handles = new Map<typeof cpu | typeof gpu, ColliderHandle>();
+    for (const collider of turningCapsule ? [capsuleAt(0)] : scene.colliders) {
+      handles.set(gpu, gpu.addCollider(collider));
+      handles.set(cpu, cpu.addCollider(collider));
     }
     if (wind) {
       gpu.setWind(wind);
@@ -303,6 +344,7 @@ window.harness = {
       if (drag) w.grab(cloth, drag.vertex, dragTarget(0), { radius: drag.radius });
       for (let f = 0; f < frames; f++) {
         if (drag) w.moveGrab(dragTarget(f + 1));
+        if (turningCapsule) w.updateCollider(handles.get(w)!, capsuleAt(f + 1));
         if (movePins) w.updatePins(cloth, pinsAt(f + 1, movePins));
         w.step(frameDt);
       }
