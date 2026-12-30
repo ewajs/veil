@@ -45,7 +45,7 @@ is copied across on the GPU, so they carry on moving.
 | `triangleBoundary`    | `array<u32>`       | triangle   | which of its edges are on the boundary (3 bits)                        |
 | `grid`                | `array<u32>`       | —          | sorted (bucket, triangle) pairs, buckets' starts and ends, bounds      |
 | `candidates`          | `array<u32>`       | vertex×33  | candidate count, then up to 32 triangles                               |
-| `selfDelta`           | `array<vec4<f32>>` | vertex     | this substep's untangling move; `w` 1 if part of a crossing            |
+| `selfDelta`           | `array<vec4<f32>>` | vertex     | this substep's untangling move; `w` > 0 while untangling (how long)    |
 | `selfPush`            | `array<i32>`       | vertex×9   | its contacts' pushes, summed atomically (see below)                    |
 | `pins`                | `array<Pin>`, 32 B | moving pin | its vertex, its place at both frame ends (only the pins that move)     |
 | `selfSteps`           | uniform `SelfStep` | pass       | cell size, reach, hash mask, sort length; look-ahead time or sort step |

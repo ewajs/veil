@@ -103,6 +103,16 @@ together they pull the hole closed, the way a drawstring closes a bag. Those poi
 contacts that substep (contacts would hold them where they are). Once nothing crosses, there's
 nothing to push, and the contacts take over again.
 
+Some tangles don't come apart that way. The moment a point is free, the contacts take over, and
+while the layers are still a hair apart, with half their neighbors crossed, the next small motion
+puts it back through. In a heap on the floor that never ended: free, crossed, free, crossed, and the
+whole pile trembled. So a point that has been stuck in a crossing for more than 20 substeps (a
+thirtieth of a second) gets a longer push: 10 substeps the same way, contacts off, about a
+centimeter. It overshoots, on purpose. When the contacts come back they find the layers clearly
+apart, each on its own side. Points that only brush through another layer seldom wait that long, and they
+shouldn't get the long push: when every crossing got it, a skirt in the wind poked through itself
+several times more.
+
 One kind of crossing is left alone: the ones the cloth is sewn with. Where three pieces meet at a
 seam, say a hood, the front panels and the body at a neckline, the mesh can't always keep their
 triangles out of each other right next to the seam, and they cross already at rest. Pushing those
@@ -126,9 +136,12 @@ panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes 
   resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
   [Wind](./wind)) shows it in strong gusts: nothing holds its front out, so the front crumples
   onto the back and its hem folds under. In a breeze, or around a body, it doesn't.
-- **A heap that lies perfectly still.** A cloth dropped in a pile on the floor calms down but keeps
-  a slow stir: its tight folds go on crossing and being untangled (see above). Garments on a body or
-  a hanger, and layers lying flat, do come to rest.
+- **A heap that always lies perfectly still.** A cloth dropped in a pile on the floor calms down, and
+  about half the time comes nearly to rest, but some piles keep a slow stir (12 mm/s on average): a
+  tight fold can go on crossing and being untangled (see above). Garments on a body or a hanger, and
+  layers lying flat, do come to rest.
+- **Every tangle after a violent pull.** A shirt yanked hard by the hem passes through itself; most
+  come fully apart in a few seconds, but some keep a few points crossed.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
   than about 3.5 m/s can be missed. Untangling brings them back, at 0.6 m/s (a millimeter per
   substep), so a deep crossing takes a few tenths of a second to undo.
@@ -238,7 +251,10 @@ edge, from its own edges against its candidate triangles; as a corner, from its 
 edges against its own triangles, an inner edge counting half since both its triangles may be
 candidates), and moves $h_u = 1\text{ mm}$ along the sum's direction. Every vertex that takes part
 in a crossing is marked, and the contact pass leaves marked vertices alone that substep; the
-per-vertex pass adds the move like a contact's.
+per-vertex pass adds the move like a contact's. A vertex marked for more than
+`UNTANGLE_PATIENCE` = 20 substeps in a row keeps its move and its mark for `UNTANGLE_HOLD` = 10
+substeps before it looks again, whether or not it still crosses anything. The mark counts both: the
+substeps the move still lasts, plus 16 times the looks in a row that found a crossing.
 
 This is intersection contour minimization (Volino & Magnenat-Thalmann 2006) in a simplified,
 translational form: Volino and Magnenat-Thalmann move the surfaces along the gradient of the

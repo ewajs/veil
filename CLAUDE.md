@@ -123,8 +123,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   forever (Cloth's satin maxi on the form: 15.8 → 3.9 mm/s after 8 s, CPU). One scale per contact, 1 / the largest
   contact count of its four vertices, keeps action equal to reaction; averaging per vertex doesn't
   (stayed at 11). Overlap from before the substep adds no velocity past 0.2 m/s, or stacked layers
-  buzz. Floor heaps still stir (~60 mm/s, from 110–180): their tight folds keep crossing and
-  untangling; softer or velocity-free untangling makes it worse. Past a hem
+  buzz. Floor heaps still stir a little (12 mm/s mean, half at 5 or less; was 56 before stuck vertices kept
+  their pushes, below); softer or velocity-free untangling makes it worse. Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
   under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead): 2.7 ms per 60 Hz
   frame at 1.7k vertices, 9 at 6.6k, 71 at 26k (clock, M1 Pro); untangling is over half of it at
@@ -135,7 +135,11 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   `selfCollide`, an `untangle` pass finds each edge through a candidate triangle and moves its
   ends and the triangle's corners 1 mm apart along the triangle's normal, the way that shortens the
   contour where the surfaces cut (direction from the contour's neighbors only, no tracing); those
-  vertices skip the contacts that substep. Its own pass because it needs the vertex→triangle lists
+  vertices skip the contacts that substep. **Stuck vertices** (Dec 30, 2026; in a crossing for > 20
+  substeps in a row) keep each push for 10 substeps, contacts off, so they end clear of the other
+  layer; freed a hair apart, contacts and tangle undid each other forever. Not for every vertex: a
+  free skirt then pokes through itself in gusts. Judge untangling changes over ≥ 16 variations per
+  scene, on ones not used for tuning: single runs range from 0 to 170 crossings. Its own pass because it needs the vertex→triangle lists
   too (WebGPU guarantees 8 storage buffers per stage). On by default, `untangle: false` in the world
   options. Only sees crossings within the candidate search's reach (a few cm). Crossings the rest
   shape already has within 2 edges of their triangle (where pieces meet at a seam: a hood, panels
