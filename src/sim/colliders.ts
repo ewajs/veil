@@ -179,6 +179,25 @@ function surface(
   contact.mx = qx - p0x;
   contact.my = qy - p0y;
   contact.mz = qz - p0z;
+  // A capsule that turns also sweeps its surface around that axis point: take the offset from the
+  // axis, L = radius·n, back by the rotation that brings the axis to its earlier direction, with
+  // w = u × u₀ (sine) and c = u · u₀ (cosine): R L = L + w × L + w × (w × L) / (1 + c). A spin
+  // about the axis itself doesn't move the ends, so it can't be seen.
+  const s0x = at(4, f0) - at(0, f0);
+  const s0y = at(5, f0) - at(1, f0);
+  const s0z = at(6, f0) - at(2, f0);
+  const lengths = Math.sqrt(ss) * Math.hypot(s0x, s0y, s0z);
+  if (!(lengths > 0)) return;
+  const wx = (sy * s0z - sz * s0y) / lengths;
+  const wy = (sz * s0x - sx * s0z) / lengths;
+  const wz = (sx * s0y - sy * s0x) / lengths;
+  const c = Math.max(-0.99, (sx * s0x + sy * s0y + sz * s0z) / lengths);
+  const kx = radius * (wy * nz - wz * ny);
+  const ky = radius * (wz * nx - wx * nz);
+  const kz = radius * (wx * ny - wy * nx);
+  contact.mx -= kx + (wy * kz - wz * ky) / (1 + c);
+  contact.my -= ky + (wz * kx - wx * kz) / (1 + c);
+  contact.mz -= kz + (wx * ky - wy * kx) / (1 + c);
 }
 
 /**

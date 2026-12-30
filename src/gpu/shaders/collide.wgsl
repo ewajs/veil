@@ -56,7 +56,16 @@ fn surface(c: Collider, x: vec3<f32>, f0: f32, f: f32) -> Contact {
   out.d = len - c.head.z;
   let a0 = mix(c.a0.xyz, c.a1.xyz, f0);
   let b0 = mix(c.b0.xyz, c.b1.xyz, f0);
-  out.m = q - (a0 + t * (b0 - a0));
+  let s0 = b0 - a0;
+  out.m = q - (a0 + t * s0);
+  // A capsule that turns also sweeps its surface around the axis point (see `surface` in
+  // colliders.ts).
+  let lengths = length(s) * length(s0);
+  if (lengths > 0.0) {
+    let w = cross(s, s0) / lengths;
+    let k = cross(w, c.head.z * out.n);
+    out.m -= k + cross(w, k) / (1.0 + max(-0.99, dot(s, s0) / lengths));
+  }
   return out;
 }
 
