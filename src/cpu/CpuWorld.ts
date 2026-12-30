@@ -187,6 +187,11 @@ export class CpuWorld extends WorldCore {
     }
   }
 
+  /** No limit: the reference keeps to `substepDt`. */
+  protected substepLimit(): number {
+    return Infinity;
+  }
+
   /** @inheritDoc */
   protected setInverseMass(vertex: number, invMass: number): void {
     this.#state.pos[4 * vertex + 3] = invMass;

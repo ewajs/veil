@@ -3,6 +3,27 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Fewer substeps when the GPU can't keep up (Dec 30, 2026)
+
+A page that draws as fast as it can while a 1.2 m cloth lands in a heap on the floor, 10 s. M1 Pro,
+Chrome, frames of real length, never more than two ahead of the GPU. Before (584e8a5) and after, two
+runs of each; averages from second 8 to second 10, crossings at the end.
+
+| Vertices |        |     fps | Substeps | GPU per frame |   Speed¹ | Crossing edges |
+| -------: | ------ | ------: | -------: | ------------: | -------: | -------------: |
+|    2,401 | before |  44, 26 | 13.6, 20 |     21, 37 ms |  97, 85% |       114, 161 |
+|          | after  | 116, 58 | 5.7, 9.5 |      7, 16 ms | 100, 88% |         59, 66 |
+|    4,225 | before |  17, 18 |   20, 20 |     55, 53 ms |  58, 60% |       824, 466 |
+|          | after  |  35, 33 |   10, 10 |     27, 29 ms |  56, 53% |       731, 610 |
+|    6,561 | before |  12, 13 |   20, 20 |     78, 75 ms |  41, 43% |       975, 971 |
+|          | after  |  27, 28 |   10, 10 |     35, 34 ms |  45, 47% |      1366, 680 |
+
+¹ Simulated time over real time.
+
+About twice the frames for the same speed of motion. Longer substeps instead of fewer kept real time
+but let 2 to 3.5 times as many edges through each other. The browser tests (22) pass; none of them
+is slow enough to reach the limit. Needs `timestamp-query`. **Not tried on an iPhone yet.**
+
 ## Layers that come to rest: reciprocal self-contacts (Dec 30, 2026)
 
 Reported from an iPhone 15 Pro (Safari and Chrome): once cloth lands on the floor it never stops
