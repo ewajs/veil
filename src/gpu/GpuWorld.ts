@@ -1,7 +1,7 @@
 import { GRAB_PATCH_MAX, type GrabPatch } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
 import { PIN_FLOATS } from '../sim/pins';
-import type { SubstepPlan } from '../sim/schedule';
+import { affordableSubsteps, type SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import { COLLIDER_FLOATS } from '../sim/colliders';
@@ -119,6 +119,12 @@ interface Timer {
   readonly all: readonly GPUBuffer[];
 }
 
+/**
+ * How much the estimate of a substep's GPU time may rise per timed frame. It falls at once: a pass
+ * can take longer than its work (frames overlap, the GPU slows its clock when idle), never less.
+ */
+const SUBSTEP_MS_RISE = 1.05;
+
 /** Readback buffers for the timer: frames in flight that can be timed at once. */
 const TIMER_READBACKS = 3;
 
@@ -198,6 +204,8 @@ export class GpuWorld extends WorldCore {
   #stats: FrameStats = { substeps: 0, dispatches: 0, encodeMs: 0, gpuMs: null };
   #timer: Timer | null = null;
   #gpuMs: number | null = null;
+  /** GPU time of one substep, ms, once measured (see {@link SUBSTEP_MS_RISE}). */
+  #substepMs: number | null = null;
   #disposed = false;
   /** The grab patch last written to `grabPatch`, so it is uploaded once per grab. */
   #uploadedPatch: GrabPatch | null = null;
@@ -518,13 +526,19 @@ export class GpuWorld extends WorldCore {
       encoder.copyBufferToBuffer(timer.resolve, 0, readback, 0, 16);
     }
     this.#device.queue.submit([encoder.finish()]);
-    if (timer && readback) this.#readTimer(timer, readback);
+    if (timer && readback) this.#readTimer(timer, readback, plan.count);
     this.#stats = {
       substeps: plan.count,
       dispatches,
       encodeMs: performance.now() - started,
       gpuMs: this.#gpuMs,
     };
+  }
+
+  /** What the GPU can afford, from the substeps timed so far; no limit without timestamps. */
+  protected substepLimit(frameDt: number): number {
+    if (this.#substepMs === null || !(this.#substepMs > 0)) return Infinity;
+    return affordableSubsteps(frameDt, this.options.substepDt, this.#substepMs);
   }
 
   /** @inheritDoc */
@@ -557,12 +571,16 @@ export class GpuWorld extends WorldCore {
   }
 
   /** Reads a timed frame's two timestamps once the GPU is done, then frees the buffer. */
-  #readTimer(timer: Timer, readback: GPUBuffer): void {
+  #readTimer(timer: Timer, readback: GPUBuffer, substeps: number): void {
     readback.mapAsync(GPUMapMode.READ).then(
       () => {
         if (this.#disposed) return;
         const [begin, end] = new BigUint64Array(readback.getMappedRange());
-        if (end >= begin) this.#gpuMs = Number(end - begin) / 1e6;
+        if (end >= begin) {
+          this.#gpuMs = Number(end - begin) / 1e6;
+          const ms = this.#gpuMs / substeps;
+          this.#substepMs = Math.min(ms, (this.#substepMs ?? ms) * SUBSTEP_MS_RISE);
+        }
         readback.unmap();
         timer.free.push(readback);
       },

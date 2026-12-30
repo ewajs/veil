@@ -319,10 +319,11 @@ export abstract class WorldCore {
 
   /**
    * Advances the simulation by one rendered frame: clamps `frameDt` to `maxFrameDt` and runs equal
-   * substeps no longer than `substepDt`.
+   * substeps no longer than `substepDt` (on the GPU, fewer when it can't keep up).
    */
   step(frameDt: number): void {
-    const plan = planSubsteps(frameDt, this.options.substepDt, this.options.maxFrameDt);
+    const { substepDt, maxFrameDt } = this.options;
+    const plan = planSubsteps(frameDt, substepDt, maxFrameDt, this.substepLimit(frameDt));
     if (plan.count === 0 || this.#cloths.length === 0) return;
     this.simulate(plan);
     this.time += plan.count * plan.dt;
@@ -333,6 +334,9 @@ export abstract class WorldCore {
       this.#grab.captured = true;
     }
   }
+
+  /** The most substeps a frame of `frameDt` seconds may take. */
+  protected abstract substepLimit(frameDt: number): number;
 
   /** Number of colliders. */
   protected get colliderCount(): number {

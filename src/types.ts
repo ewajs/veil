@@ -212,7 +212,8 @@ export interface GrabOptions {
 export interface WorldOptions {
   /**
    * Target duration of one substep, seconds. Each frame runs `ceil(frameDt / substepDt)` substeps
-   * of equal length. Smaller is stiffer, smoother and slower. Default {@link DEFAULT_SUBSTEP_DT}.
+   * of equal length. Smaller is stiffer, smoother and slower. When the GPU can't keep up, frames
+   * longer than 1/60 s take fewer and the cloth slows down a little. Default {@link DEFAULT_SUBSTEP_DT}.
    */
   readonly substepDt?: number;
   /**

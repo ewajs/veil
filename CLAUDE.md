@@ -146,6 +146,10 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
 - **It must come to rest.** Energy must never grow: a cloth left alone settles within a few seconds,
   and a time-series test enforces it. (Lesson from NeDO in Cloth, which bounced forever at some
   timesteps.)
+- **A slow GPU gets fewer substeps, not longer ones** (Dec 30, 2026; `affordableSubsteps`): past 60 %
+  of the frame by GPU timestamps, down to 10, and the cloth slows down a little. More substeps per
+  slow frame made the next one slower still (12–18 → 27–35 fps on big heaps, same speed of motion);
+  longer ones let layers through each other. No timestamps, no limit.
 - **Lessons from Cloth worth keeping:** fps stays real time (substeps clamp to the frame time);
   long-range attachments to pins stop sag-stretch; a breeze must look comparably lively on every
   engine.

@@ -55,13 +55,13 @@ measures at rest: use it for fabrics that should stretch under their weight, suc
 
 ## World
 
-| Option           | Unit | Default         | What it is                                                     |
-| ---------------- | ---- | --------------- | -------------------------------------------------------------- |
-| `substepDt`      | s    | 1/600           | longest substep; a frame runs as many equal substeps as needed |
-| `maxFrameDt`     | s    | 1/30            | frames longer than this are clamped (the cloth slows down)     |
-| `gravity`        | m/s² | `[0, −9.81, 0]` | gravity vector                                                 |
-| `bendIterations` |      | 1               | bending passes per substep, for stiff parts on fine meshes     |
-| `untangle`       |      | `true`          | undo crossed layers (only with self-collision)                 |
+| Option           | Unit | Default         | What it is                                                                                        |
+| ---------------- | ---- | --------------- | ------------------------------------------------------------------------------------------------- |
+| `substepDt`      | s    | 1/600           | longest substep; a frame runs as many equal substeps as needed (fewer when the GPU can't keep up) |
+| `maxFrameDt`     | s    | 1/30            | frames longer than this are clamped (the cloth slows down)                                        |
+| `gravity`        | m/s² | `[0, −9.81, 0]` | gravity vector                                                                                    |
+| `bendIterations` |      | 1               | bending passes per substep, for stiff parts on fine meshes                                        |
+| `untangle`       |      | `true`          | undo crossed layers (only with self-collision)                                                    |
 
 ## Self-collision constants
 
