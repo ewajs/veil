@@ -111,7 +111,9 @@ export class PointerGrab {
   }
 
   #move(e: PointerEvent): void {
-    if (!this.#dragging) return;
+    // A move with the button up isn't this drag's: the system cursor can send one while a browser
+    // test drags with its own mouse, and following it would yank the cloth across the scene.
+    if (!this.#dragging || (e.buttons & 1) === 0) return;
     this.#aim(e);
     const hit = this.#ray.ray.intersectPlane(this.#plane, new THREE.Vector3());
     if (hit) this.#world.moveGrab([hit.x, hit.y, hit.z]);
