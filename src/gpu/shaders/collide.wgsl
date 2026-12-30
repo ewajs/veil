@@ -1,7 +1,8 @@
-// Per-vertex constraints, after stretch and bending: the self-collision correction (from
-// selfCollide.wgsl; zero without self-collision), the long-range attachment to the nearest pinned
+// Per-vertex constraints, after stretch and bending: the untangling move and the self-contacts' push
+// (from untangle.wgsl and selfCollide.wgsl; zero without self-collision), the long-range attachment to the nearest pinned
 // vertex, then every collider with thickness and friction. Each thread writes only its own vertex.
-// CPU twin: `constrainVertices` in src/cpu/kernels.ts and `collideVertex` in src/sim/colliders.ts.
+// CPU twin: `constrainVertices` in src/cpu/kernels.ts, `applySelfPush` in src/sim/selfCollision.ts and
+// `collideVertex` in src/sim/colliders.ts.
 
 // A collider packed by `packColliders` (src/sim/colliders.ts): `head` is (kind, friction, radius, 0),
 // then the shape's two points at the start of the frame (a0, b0) and at its end (a1, b1).
@@ -15,12 +16,14 @@ struct Collider {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> pos: array<vec4<f32>>;
-@group(0) @binding(2) var<storage, read> prev: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> prev: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> vertexParams: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> vertexAnchor: array<u32>;
 @group(0) @binding(5) var<uniform> colliders: array<Collider, MAX_COLLIDERS>;
 @group(0) @binding(6) var<storage, read> selfDelta: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read> restState: array<vec4<f32>>;
+// Written atomically by selfCollide.wgsl; here each thread touches its own vertex only.
+@group(0) @binding(8) var<storage, read_write> selfPush: array<i32>;
 
 // Where a collider's surface is relative to a point: outward normal, signed distance, and how far the
 // surface point under it moved between two fractions of the frame.
@@ -70,6 +73,29 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   var x = p.xyz + selfDelta[i].xyz;
   let vp = vertexParams[i];
 
+  // The self-contacts' push, held to the largest any one contact asks for. The part that undoes
+  // overlap from before the substep moves its start too: it changes where the vertex is, not its
+  // velocity.
+  var start = prev[i].xyz;
+  let o = SELF_PUSH_SLOTS * i;
+  let contacts = selfPush[o + 6u];
+  if (contacts > 0) {
+    let push = vec3<f32>(vec3<i32>(selfPush[o], selfPush[o + 1u], selfPush[o + 2u])) / SELF_PUSH_UNITS;
+    let still = vec3<f32>(vec3<i32>(selfPush[o + 3u], selfPush[o + 4u], selfPush[o + 5u])) / SELF_PUSH_UNITS;
+    let len = length(push);
+    let most = min(SELF_MAX_CORRECTION, f32(selfPush[o + 8u]) / SELF_PUSH_UNITS);
+    let scale = select(1.0, most / len, len > most);
+    x += scale * push;
+    start += scale * still;
+    prev[i] = vec4<f32>(start, prev[i].w);
+    for (var k = 0u; k < 7u; k++) {
+      selfPush[o + k] = 0;
+    }
+    selfPush[o + 8u] = 0;
+  }
+  // The crowd follows the count up at once and down one per substep.
+  selfPush[o + 7u] = max(contacts, selfPush[o + 7u] - 1);
+
   // Long-range attachment: no farther from the anchor than along the fabric at rest.
   let anchor = vertexAnchor[i];
   if (anchor != NONE) {
@@ -84,7 +110,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   // Colliders: push out to the thickness, then Coulomb friction against the surface's motion.
-  let start = prev[i].xyz;
   for (var k = 0u; k < params.colliderCount; k++) {
     let c = colliders[k];
     let hit = surface(c, x, params.fraction0, params.fraction);

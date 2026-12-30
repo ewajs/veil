@@ -25,9 +25,9 @@ tests check that the two agree.
 | 3   | `stretch` per color | one per triangle     | warp, weft and shear constraints, in that order                                               |
 | 4   | `bend` per color    | one per inner edge   | dihedral angle constraint (`bendIterations` times)                                            |
 | 5   | `untangle`          | one per vertex       | a vertex of a crossing (edge through triangle): push to shorten the contour, mark it          |
-| 6   | `selfCollide`       | one per vertex       | unmarked vertices: correction against its candidate triangles                                 |
+| 6   | `selfCollide`       | one per vertex       | unmarked vertices: push it and its candidate triangles apart                                  |
 | 7   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding)) |
-| 8   | `collide`           | one per vertex       | self-collision correction, long-range attachment (held vertices give way in proportion),      |
+| 8   | `collide`           | one per vertex       | self-collision pushes, long-range attachment (held vertices give way in proportion),          |
 |     |                     |                      | then colliders with friction                                                                  |
 | 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                  |
 
@@ -103,9 +103,10 @@ the numerator gains $-\tilde\alpha\lambda$.
 
 Every vertex of a self-colliding cloth keeps its cloth's thickness $h$ from every candidate
 triangle (any cloth's that self-collides, not its own): it is pushed to the side it was on at the
-start of the substep, by its share $w/(w+\bar w)$ of the gap, with Coulomb friction against the
-triangle's motion; the corrections of all touching triangles are averaged and capped at 1 cm, into
-`selfDelta`. The search, every 5 substeps: hash the triangles by center into cells of side
+start of the substep and the triangle's corners the other way, with Coulomb friction, shared by
+inverse mass so the center of mass stays put. Each contact is divided by the largest number of
+contacts any of its four vertices is in; overlap from before the substep is undone without adding
+velocity beyond 0.2 m/s. The pushes are summed atomically into `selfPush`. The search, every 5 substeps: hash the triangles by center into cells of side
 $h_\text{max} + 3\text{ cm} + 1.25R$, bitonic-sort the (bucket, triangle) pairs, mark each bucket's
 start, then keep each vertex's 32 nearest triangles (8 per cell at most) within its thickness plus
 0.5 cm plus 1.5 times how far the two can close in before the next search. The formulas are in
@@ -123,7 +124,8 @@ pieces meet) are left alone. See [Self-collision](../guide/self-collision#untang
 
 One thread per vertex, each writing only itself:
 
-0. **Self-collision**: add the vertex's `selfDelta` (zero without self-collision).
+0. **Self-collision**: add the vertex's untangling move (`selfDelta`) and its contacts' summed push
+   (`selfPush`), at most 1 cm (zero without self-collision).
 1. **Long-range attachment** (Kim et al. 2012): if the vertex is farther from its anchor
    $\mathbf{x}_a$ (its nearest pin along the mesh, found at load by multi-source Dijkstra) than
    $L = d(1+s)$, with $d$ the rest path length and $s$ the slack, move it to distance $L$ along

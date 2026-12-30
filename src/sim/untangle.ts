@@ -306,12 +306,11 @@ export function untangleVertex(
 }
 
 const push = [0, 0, 0];
-export const STATS = { calls: 0, marked: 0, markedSet: new Map<number, number>() };
 
 /**
  * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
  * w]` per vertex, `w` 1 where the vertex takes part in a crossing, else all 0). Self-collision
- * (`selfCollisionDeltas`) runs next and leaves the marked vertices alone.
+ * (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
  */
 export function untangleDeltas(
   pos: Float32Array,
@@ -321,7 +320,6 @@ export function untangleDeltas(
   delta: Float32Array,
 ): void {
   delta.fill(0);
-  STATS.calls++;
   for (let v = 0; v < layout.vertexCount; v++) {
     if (!(pos[4 * v + 3] > 0) || layout.restTangled[v]) continue;
     if (untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
@@ -329,7 +327,5 @@ export function untangleDeltas(
     delta[4 * v + 1] = push[1];
     delta[4 * v + 2] = push[2];
     delta[4 * v + 3] = 1;
-    STATS.marked++;
-    STATS.markedSet.set(v, (STATS.markedSet.get(v) ?? 0) + 1);
   }
 }

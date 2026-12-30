@@ -166,11 +166,12 @@ test.describe('GPU agrees with the CPU reference', () => {
     const r = await page.evaluate(() => window.harness!.tangle(60));
     console.log('[agreement] tangled sheets 1 s', JSON.stringify(r));
     // 52 crossing edges, none on the CPU from 1/6 s on; without untangling they stay crossed.
-    // Measured on the GPU: 0, and within 1.1 mm of the CPU.
+    // Measured on the GPU: 0, and within 0.1 mm of the CPU.
     expect(r.startCrossings).toBeGreaterThan(30);
     expect(r.cpuCrossings).toBe(0);
     expect(r.gpuCrossings).toBe(0);
-    expect(r.gpuUpperLowest).toBeGreaterThan(1);
+    // Above the lower sheet everywhere (both swing). Measured 2.8 mm on the CPU.
+    expect(r.gpuLeastGap).toBeGreaterThan(0.0025);
     // Both settle into the same untangled shape (they differ while the crossing comes apart).
     expect(r.maxError).toBeLessThan(5e-3);
   });

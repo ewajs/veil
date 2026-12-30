@@ -31,8 +31,8 @@ turns a cube's three coordinates into a bucket number in a table about twice as 
 triangle count. Two cubes far apart can share a bucket now and then. That only adds a few triangles
 to look at, and the distance test throws them out.
 
-On the GPU, thousands of threads can't safely add to the same list at once without atomic
-operations, which Veil avoids (WebKit's Metal backend miscompiles them). So instead of filling
+On the GPU, thousands of threads can't add to the same lists at once without slow, delicate
+bookkeeping (and WebKit's Metal backend miscompiles the operation it needs). So instead of filling
 lists, Veil **sorts**: every triangle writes the pair (bucket, triangle), all the pairs are sorted
 by bucket, and each bucket's triangles end up side by side. One more pass marks where each bucket
 starts. The sort is a bitonic sort, which suits the GPU because every step compares fixed pairs of
@@ -62,10 +62,22 @@ Then the push depends on where the point is next to the triangle:
 
 ## Sharing the push
 
-A point and a triangle both move, so the push is shared: the point moves its share, in proportion
-to its inverse mass against the triangle's corners' (half, for equal masses). The triangle's own
-corners take the other half when they meet the point's layer from their side, which they do
-whenever two layers lie against each other.
+A point and a triangle both move, so the push is shared: the point goes one way, the triangle's
+corners go the other, and heavier ones move less. **The two halves must match.** Newton's third law
+isn't decoration here. If a point is pushed and nothing is pushed back, every contact creates a
+little motion out of nothing, and a pile of cloth with thousands of contacts trembles forever.
+Veil did exactly that at first: a point moved its share and trusted the other layer's points to do
+theirs, and since those meet different triangles, the halves never quite matched.
+
+A point is usually in several contacts at once: its own, plus one for every point that touches a
+triangle it is a corner of. Adding up all their pushes would overshoot, and the layers would bounce
+off each other. So each contact is divided by the number of contacts its busiest point is in, and
+divided the same on both sides, so the halves still match.
+
+One more source of trembling hides in how Veil measures speed: how far a point moved during the
+substep. Push out a point that was already too close when the substep began, and that push counts as
+speed. Layers at rest get kicked apart, fall back, and get kicked again. So undoing an overlap from
+before the substep moves the point _without_ giving it speed, except for a gentle 0.2 m/s.
 
 Friction works as against colliders: the sliding between the point and the spot of the triangle it
 touches, over the substep, is removed up to the friction coefficient times the push. Layers of silk
@@ -114,6 +126,9 @@ panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes 
   resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
   [Wind](./wind)) shows it in strong gusts: nothing holds its front out, so the front crumples
   onto the back and its hem folds under. In a breeze, or around a body, it doesn't.
+- **A heap that lies perfectly still.** A cloth dropped in a pile on the floor calms down but keeps
+  a slow stir: its tight folds go on crossing and being untangled (see above). Garments on a body or
+  a hanger, and layers lying flat, do come to rest.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
   than about 3.5 m/s can be missed. Untangling brings them back, at 0.6 m/s (a millimeter per
   substep), so a deep crossing takes a few tenths of a second to undo.
@@ -146,32 +161,46 @@ and with $\mathbf{r} = \mathbf{x} - \mathbf{q}$, the distance on that side is $s
 \mathbf{r}\cdot\mathbf{n}$ (negative if the point went through), and its distance across the
 normal is $\ell = |\mathbf{r} - (\mathbf{r}\cdot\mathbf{n})\,\mathbf{n}|$. With thickness $h$:
 
-- if $\mathbf{q}$ is inside the triangle (all $\beta > 10^{-4}$), or $s < 0$, or $\mathbf{q}$ is on
-  a boundary edge: if $\ell \le h$ and $s < h$, push $\delta = h - s$ along $\mathbf{d} =
-  \sigma\,\mathbf{n}$;
-- otherwise (beside an inner edge or a corner, on its side): if $|\mathbf{r}| < h$, push $\delta =
-  h - |\mathbf{r}|$ along $\mathbf{d} = \mathbf{r} / |\mathbf{r}|$.
+- if $\mathbf{q}$ is inside the triangle (all $\beta > 10^{-4}$), or on a boundary edge with
+  $\ell \le h$: if $s < h$, push $\delta = h - s$ along $\mathbf{d} = \sigma\,\mathbf{n}$;
+- otherwise (beside an inner edge or a corner): if $|\mathbf{r}| < h$, push $\delta = h -
+  \mathbf{r}\cdot\mathbf{d}$ along $\mathbf{d} = \mathbf{r} / |\mathbf{r}|$, or, if the point passed to
+  the other side during the substep, along where it was, $\mathbf{x}_\text{prev} -
+  \mathbf{q}_\text{prev}$ normalized.
 
-The point moves its share of the push,
-
-$$
-\Delta\mathbf{x} = \frac{w}{w + \bar w}\,\delta\,\mathbf{d}, \qquad \bar w = \frac{w_a + w_b +
-w_c}{3},
-$$
-
-then friction: with $\mathbf{m} = (\mathbf{x} + \Delta\mathbf{x} - \mathbf{x}_\text{prev}) -
-(\mathbf{q} - \mathbf{q}_\text{prev})$ the relative motion and $\mathbf{t} = \mathbf{m} -
-(\mathbf{m}\cdot\mathbf{d})\,\mathbf{d}$ its sliding part,
+With $\mathbf{m} = \mathbf{r} - (\mathbf{x}_\text{prev} - \mathbf{q}_\text{prev})$ the relative
+motion over the substep and $\mathbf{t} = \mathbf{m} - (\mathbf{m}\cdot\mathbf{d})\,\mathbf{d}$ its
+sliding part, the contact asks for the relative move
 
 $$
-\Delta\mathbf{x} \leftarrow \Delta\mathbf{x} - \frac{w}{w + \bar w}\min\!\left(1,
-\frac{\mu\,\delta}{|\mathbf{t}|}\right)\mathbf{t}.
+\mathbf{p} = \delta\,\mathbf{d} - \min\!\left(1, \frac{\mu\,\delta}{|\mathbf{t}|}\right)\mathbf{t},
 $$
 
-The corrections of all the triangles the point touches are averaged, capped at 1 cm, and stored.
-After every point has computed its correction from the same positions, the per-vertex pass (with
-the long-range attachments and the colliders, which come after) adds it. Each thread writes only its
-own point, so nothing needs atomics or coloring, and the result doesn't depend on thread order.
+the push and its Coulomb friction, and shares it between the point and the corners:
+
+$$
+\Delta\mathbf{x} = \frac{w}{N\,W}\,\mathbf{p}, \qquad
+\Delta\mathbf{a} = -\frac{w_a\,\beta_a}{N\,W}\,\mathbf{p} \;\;\text{(and } \mathbf{b},
+\mathbf{c}\text{)}, \qquad
+W = w + \beta_a^2 w_a + \beta_b^2 w_b + \beta_c^2 w_c.
+$$
+
+Since $\beta_a + \beta_b + \beta_c = 1$, the masses times the moves add up to zero: a contact can't
+move the center of mass. $N$ is the largest number of contacts any of the four vertices is in,
+counted in the substep before (it rises at once and falls by one per substep, so a contact that
+opens for a moment doesn't come back at full strength). One $N$ for the whole contact keeps the sum
+at zero, where averaging each vertex's pushes on its own would not. When contacts first meet, $N$
+doesn't know them yet, so a vertex's total is held to the largest single push asked of it (and to
+1 cm); for that substep the balance is not exact.
+
+The part of $\delta$ that was already there at the start of the substep, $\min(\delta,\, h -
+(\mathbf{x}_\text{prev} - \mathbf{q}_\text{prev})\cdot\mathbf{d})$, less $0.2\text{ m/s}$ times the
+substep, moves $\mathbf{x}_\text{prev}$ along with $\mathbf{x}$, so it adds no velocity.
+
+A push on a vertex now comes from many threads, one per point that touches its triangles. They are
+summed with `atomicAdd`, in whole numbers (units of $2^{-28}$ m), so the total doesn't depend on
+the order of the threads. The per-vertex pass (with the long-range attachments and the colliders,
+which come after) applies the sums and clears them.
 This is the point–triangle constraint of position-based dynamics (Müller et al. 2007) with
 Bridson, Fedkiw and Anderson's (2002) idea of keeping a thickness and deciding the side from the
 start of the step.
@@ -256,16 +285,16 @@ largest distance from a triangle's center to its corners at rest:
 ::: details Where this lives in the code
 
 - `src/sim/selfCollision.ts`: the grid (`buildSelfGrid`), the search (`findSelfCandidates`) and the
-  contact (`selfCollisionDeltas`), on the CPU; `src/sim/untangle.ts`: untangling
+  contact (`selfCollisionPushes`, `applySelfPush`), on the CPU; `src/sim/untangle.ts`: untangling
   (`untangleDeltas`).
 - `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`,
-  `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` adds the correction.
+  `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` applies the pushes.
 - `src/model/restTangle.ts`: the crossings sewn in at seams (`findRestTangled`).
 - `WorldOptions.untangle` in `src/types.ts` turns untangling off.
 - `ClothSpec.selfCollision` in `src/types.ts`; `selfCloth`, `triangleBoundary` and `selfGrid` in
   `src/model/layout.ts`.
-- The tests: `test/selfCollision.test.ts` (the closest point, the search, sheets stacking, a skirt in
-  a breeze), `test/untangle.test.ts` (the piercing test, the direction of the pushes, the tangled
+- The tests: `test/selfCollision.test.ts` (the closest point, the search, sheets stacking, the center of
+  mass, a skirt in a breeze), `test/untangle.test.ts` (the piercing test, the direction of the pushes, the tangled
   sheets) and the skirt and tangled-sheets agreement tests in `e2e/agreement.e2e.ts`.
 
 :::

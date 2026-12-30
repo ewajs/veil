@@ -13,7 +13,7 @@ import {
   type WorldOptions,
 } from '../src';
 import { EXPERIMENTS } from '../src/gpu/GpuWorld';
-import { crossingEdges, crossingEdgesOfAll } from '../test/crossings';
+import { crossingEdges, crossingEdgesOfAll, leastGapAbove } from '../test/crossings';
 import { tangledSheets } from '../test/scenes';
 import { SCENES, type SceneId } from './scenes';
 
@@ -176,8 +176,8 @@ export interface Untangling {
   readonly cpuCrossings: number;
   /** Largest distance between the GPU's and the CPU's vertices at the end, meters. */
   readonly maxError: number;
-  /** The upper sheet's lowest vertex at the end, on the GPU, meters (the lower sheet is at 1). */
-  readonly gpuUpperLowest: number;
+  /** How far the upper sheet is above the lower one where that is least, at the end, GPU, meters. */
+  readonly gpuLeastGap: number;
 }
 
 declare global {
@@ -354,15 +354,13 @@ window.harness = {
         maxError = Math.max(maxError, d);
       }
     });
-    let gpuUpperLowest = Infinity;
-    for (let k = 1; k < a[1].length; k += 3) gpuUpperLowest = Math.min(gpuUpperLowest, a[1][k]);
     gpu.dispose();
     return {
       startCrossings,
       gpuCrossings: count(a),
       cpuCrossings: count(b),
       maxError,
-      gpuUpperLowest,
+      gpuLeastGap: leastGapAbove(specs[0].triangles, a[0], a[1]),
     };
   },
   async timeCloth(plain, frames, world = {}, wind) {

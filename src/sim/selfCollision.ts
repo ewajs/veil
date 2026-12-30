@@ -6,10 +6,10 @@
  * Every {@link SELF_REFRESH_SUBSTEPS} substeps, every triangle is hashed into a grid cell by its
  * centroid and the triangles are sorted by cell; each vertex then keeps as its candidates the
  * {@link SELF_CANDIDATES} nearest triangles it could touch before the next refresh, skipping its own
- * triangles. Every substep, each
- * vertex is pushed out of its candidates to its cloth's thickness, on the side it was on at the
- * start of the substep, with friction. Corrections are gathered per vertex (each vertex moves only
- * itself), so nothing needs atomics and the result doesn't depend on thread order.
+ * triangles. Every substep, each vertex and each of its candidates are pushed apart to its cloth's
+ * thickness, on the side it was on at the start of the substep, with friction: the vertex one way,
+ * the triangle's corners the other. The pushes are summed per vertex in whole numbers, so the result
+ * doesn't depend on thread order.
  */
 import type { WorldLayout } from '../model/layout';
 
@@ -377,29 +377,58 @@ const normal = [0, 0, 0];
 const prevNormal = [0, 0, 0];
 
 /**
- * Each vertex's self-collision correction for this substep (`selfCollide.wgsl`), into `delta`
- * (`[dx, dy, dz, 0]` per vertex), from the positions now and at the start of the substep. Applied
- * afterwards, by `constrainVertices`, so every vertex reads the same positions. Runs after
- * `untangleDeltas`, which fills `delta` and marks the vertices it moves (`w = 1`): those are left
- * as they are.
- *
- * Against each candidate triangle: the side the vertex is on is the side it was on at the start of
- * the substep (so a vertex that went through is pushed back); if it is closer than its cloth's
- * thickness on that side, it is pushed out, by its share of the gap (its inverse mass against the
- * triangle's corners', half each for equal masses: the triangle's own vertices take the other half
- * when they meet this cloth from the other side), then Coulomb friction removes its share of the
- * sliding between the two, up to μ times the push. The corrections of all touching triangles are
- * averaged and capped at {@link SELF_MAX_CORRECTION}.
+ * Fastest an overlap that was there before the substep pushes two layers apart, m/s. Enough to carry
+ * a layer's weight; more would throw layers off each other whenever a fold opens.
  */
-export function selfCollisionDeltas(
+export const SELF_SEPARATION_SPEED = 0.2;
+/**
+ * Whole numbers per vertex in the contacts' sums, `[x, y, z, ox, oy, oz, count, crowd, most]`: the
+ * push, the part of it that changes no velocity, how many contacts the vertex is in, how many to
+ * share each push among, and the largest push any one contact asks for. See
+ * {@link selfCollisionPushes}.
+ */
+export const SELF_PUSH_SLOTS = 9;
+/**
+ * Units per meter of those sums. Whole numbers add up to the same total in any order, so the GPU's
+ * threads can add to one vertex at once and still agree with the CPU: 2²⁸ is 4 nm, up to ±8 m.
+ */
+export const SELF_PUSH_UNITS = 2 ** 28;
+
+const units = (meters: number) => Math.trunc(meters * SELF_PUSH_UNITS);
+
+/**
+ * This substep's self-contacts (`selfCollide.wgsl`), summed into `push` ({@link SELF_PUSH_SLOTS} per
+ * vertex) from the positions now and at the start of the substep; {@link applySelfPush} moves the
+ * vertices afterwards, so every contact reads the same positions. Runs after `untangleDeltas`, which
+ * marks in `delta` the vertices it moves (`w = 1`): no contact pushes those.
+ *
+ * Each vertex meets each of its candidate triangles. Over the triangle, the side it belongs on is the
+ * one it was on at the start of the substep (so a vertex that went through is pushed back); beside an
+ * inner edge or a corner, the direction it was in from the closest point. If it is closer than its
+ * cloth's thickness that way, the two are pushed apart, then Coulomb friction removes their sliding
+ * over the substep, up to μ times the push.
+ *
+ * Every push has its **reaction**: the vertex moves one way and the triangle's corners the other, each
+ * by its inverse mass and its weight at the closest point, so a contact never changes the total
+ * momentum. (Pushing the vertex alone let layers in contact feed their own motion for good.) A
+ * vertex in several contacts would be pushed once by each, so each contact is scaled down by its
+ * crowd: the most contacts any of its four vertices has been in lately. One factor for the whole
+ * contact keeps action and reaction equal.
+ *
+ * @param h Duration of the substep, seconds.
+ */
+export function selfCollisionPushes(
   pos: Float32Array,
   prev: Float32Array,
   layout: WorldLayout,
   candidates: Uint32Array,
   delta: Float32Array,
+  push: Int32Array,
+  h: number,
 ): void {
   const { triangles, vertexParams, triangleBoundary } = layout;
   const stride = SELF_CANDIDATES + 1;
+  const crowd = (i: number) => push[SELF_PUSH_SLOTS * i + 7];
   for (let v = 0; v < layout.vertexCount; v++) {
     const count = candidates[stride * v];
     const wv = pos[4 * v + 3];
@@ -411,34 +440,22 @@ export function selfCollisionDeltas(
     const x = pos[4 * v];
     const y = pos[4 * v + 1];
     const z = pos[4 * v + 2];
-    let sx = 0;
-    let sy = 0;
-    let sz = 0;
-    let active = 0;
     for (let k = 0; k < count; k++) {
       const t = candidates[stride * v + 1 + k];
       const [a, b, c] = [triangles[4 * t], triangles[4 * t + 1], triangles[4 * t + 2]];
       if (!unitNormal(pos, a, b, c, normal)) continue;
       closestOnTriangle(x, y, z, pos, a, b, c, closest);
-      // Which side the vertex was on at the start of the substep.
       const { u, v: bv, w } = closest;
-      const qpx = u * prev[4 * a] + bv * prev[4 * b] + w * prev[4 * c];
-      const qpy = u * prev[4 * a + 1] + bv * prev[4 * b + 1] + w * prev[4 * c + 1];
-      const qpz = u * prev[4 * a + 2] + bv * prev[4 * b + 2] + w * prev[4 * c + 2];
-      let side = 0;
-      if (unitNormal(prev, a, b, c, prevNormal)) {
-        const s =
-          (prev[4 * v] - qpx) * prevNormal[0] +
-          (prev[4 * v + 1] - qpy) * prevNormal[1] +
-          (prev[4 * v + 2] - qpz) * prevNormal[2];
-        side = s > 0 ? 1 : s < 0 ? -1 : 0;
-      }
+      // From the closest point to the vertex, now and at the start of the substep.
       const rx = x - closest.x;
       const ry = y - closest.y;
       const rz = z - closest.z;
+      const sx = prev[4 * v] - (u * prev[4 * a] + bv * prev[4 * b] + w * prev[4 * c]);
+      const sy =
+        prev[4 * v + 1] - (u * prev[4 * a + 1] + bv * prev[4 * b + 1] + w * prev[4 * c + 1]);
+      const sz =
+        prev[4 * v + 2] - (u * prev[4 * a + 2] + bv * prev[4 * b + 2] + w * prev[4 * c + 2]);
       const along = rx * normal[0] + ry * normal[1] + rz * normal[2];
-      if (side === 0) side = along >= 0 ? 1 : -1;
-      const signed = side * along; // distance on the vertex's own side (negative: went through)
       const lateral = Math.hypot(
         rx - along * normal[0],
         ry - along * normal[1],
@@ -455,64 +472,110 @@ export function selfCollisionDeltas(
       let dx: number;
       let dy: number;
       let dz: number;
-      let push: number;
-      if (interior || signed < 0 || (hem && lateral <= thickness)) {
-        // Over the triangle (or just past its hem), or through it near an edge: push along the
-        // normal, to the vertex's side.
-        if (!interior && lateral > thickness) continue;
-        if (signed >= thickness) continue;
-        push = thickness - signed;
+      let gap: number;
+      if (interior || (hem && lateral <= thickness)) {
+        // Over the triangle (or just past its hem): along the normal, to the vertex's side.
+        let side = 0;
+        if (unitNormal(prev, a, b, c, prevNormal)) {
+          side = Math.sign(sx * prevNormal[0] + sy * prevNormal[1] + sz * prevNormal[2]);
+        }
+        if (side === 0) side = along >= 0 ? 1 : -1;
+        gap = thickness - side * along;
         dx = side * normal[0];
         dy = side * normal[1];
         dz = side * normal[2];
       } else {
-        // Beside an edge or a corner, on its side: push away from the closest point.
+        // Beside an edge or a corner: away from the closest point, or back the way it came.
         const len = Math.hypot(rx, ry, rz);
-        if (len >= thickness) continue;
-        push = thickness - len;
-        if (len > 1e-9) {
+        const started = Math.hypot(sx, sy, sz);
+        if (len >= thickness || !(started > 1e-9)) continue;
+        if (len > 1e-9 && rx * sx + ry * sy + rz * sz >= 0) {
           dx = rx / len;
           dy = ry / len;
           dz = rz / len;
         } else {
-          dx = side * normal[0];
-          dy = side * normal[1];
-          dz = side * normal[2];
+          dx = sx / started;
+          dy = sy / started;
+          dz = sz / started;
         }
+        gap = thickness - (rx * dx + ry * dy + rz * dz);
       }
-      const wt = (pos[4 * a + 3] + pos[4 * b + 3] + pos[4 * c + 3]) / 3;
-      const share = wv / (wv + wt);
-      let cx = share * push * dx;
-      let cy = share * push * dy;
-      let cz = share * push * dz;
+      if (!(gap > 0)) continue;
+      // The overlap from before the substep, less what may push the layers apart: it is undone without
+      // adding velocity (see applySelfPush).
+      const before = Math.min(gap, thickness - (sx * dx + sy * dy + sz * dz));
+      const still = Math.max(0, before - SELF_SEPARATION_SPEED * h);
       // Friction: the sliding between the vertex and the triangle's point over the substep.
-      const mx = x + cx - prev[4 * v] - (closest.x - qpx);
-      const my = y + cy - prev[4 * v + 1] - (closest.y - qpy);
-      const mz = z + cz - prev[4 * v + 2] - (closest.z - qpz);
+      const mx = rx - sx;
+      const my = ry - sy;
+      const mz = rz - sz;
       const mn = mx * dx + my * dy + mz * dz;
       const tx = mx - mn * dx;
       const ty = my - mn * dy;
       const tz = mz - mn * dz;
       const slide = Math.hypot(tx, ty, tz);
-      if (slide > 0) {
-        const f = share * Math.min(1, (mu * push) / slide);
-        cx -= f * tx;
-        cy -= f * ty;
-        cz -= f * tz;
-      }
-      sx += cx;
-      sy += cy;
-      sz += cz;
-      active++;
+      const f = slide > 0 ? Math.min(1, (mu * gap) / slide) : 0;
+      const weight =
+        wv + u * u * pos[4 * a + 3] + bv * bv * pos[4 * b + 3] + w * w * pos[4 * c + 3];
+      let shared = Math.max(1, crowd(v));
+      if (u > SELF_INTERIOR) shared = Math.max(shared, crowd(a));
+      if (bv > SELF_INTERIOR) shared = Math.max(shared, crowd(b));
+      if (w > SELF_INTERIOR) shared = Math.max(shared, crowd(c));
+      const scale = 1 / (weight * shared);
+      const size = Math.hypot(gap, f * slide);
+      const add = (i: number, share: number) => {
+        if (delta[4 * i + 3] > 0) return;
+        const m = pos[4 * i + 3] * share * scale;
+        const o = SELF_PUSH_SLOTS * i;
+        push[o] += units(m * (gap * dx - f * tx));
+        push[o + 1] += units(m * (gap * dy - f * ty));
+        push[o + 2] += units(m * (gap * dz - f * tz));
+        push[o + 3] += units(m * still * dx);
+        push[o + 4] += units(m * still * dy);
+        push[o + 5] += units(m * still * dz);
+        push[o + 6] += 1;
+        push[o + 8] = Math.max(push[o + 8], units(Math.abs(m) * shared * size));
+      };
+      add(v, 1);
+      if (u > SELF_INTERIOR) add(a, -u);
+      if (bv > SELF_INTERIOR) add(b, -bv);
+      if (w > SELF_INTERIOR) add(c, -w);
     }
-    if (active === 0) continue;
-    sx /= active;
-    sy /= active;
-    sz /= active;
-    const len = Math.hypot(sx, sy, sz);
-    const scale = len > SELF_MAX_CORRECTION ? SELF_MAX_CORRECTION / len : 1;
-    delta[4 * v] = sx * scale;
-    delta[4 * v + 1] = sy * scale;
-    delta[4 * v + 2] = sz * scale;
   }
+}
+
+/**
+ * Moves vertex `i` by its contacts' summed push (part of `collide.wgsl`) and clears the sums for the
+ * next substep. The crowd follows the contact count up at once and down one per substep, so a
+ * contact that opens for a moment doesn't come back at full strength. The first time contacts meet,
+ * the crowd doesn't know them yet and each pushes in full: the total is held to the largest single
+ * push asked for (and to {@link SELF_MAX_CORRECTION}).
+ *
+ * A vertex's velocity is how far it moved over the substep, so undoing an overlap that was already
+ * there would also throw the layers apart. That part of the push moves the start of the substep too:
+ * it changes where the vertex is, not how fast it goes.
+ */
+export function applySelfPush(
+  pos: Float32Array,
+  prev: Float32Array,
+  push: Int32Array,
+  i: number,
+): void {
+  const o = SELF_PUSH_SLOTS * i;
+  const count = push[o + 6];
+  if (count > 0) {
+    const x = push[o] / SELF_PUSH_UNITS;
+    const y = push[o + 1] / SELF_PUSH_UNITS;
+    const z = push[o + 2] / SELF_PUSH_UNITS;
+    const len = Math.hypot(x, y, z);
+    const most = Math.min(SELF_MAX_CORRECTION, push[o + 8] / SELF_PUSH_UNITS);
+    const scale = len > most ? most / len : 1;
+    pos[4 * i] += scale * x;
+    pos[4 * i + 1] += scale * y;
+    pos[4 * i + 2] += scale * z;
+    for (let k = 0; k < 3; k++) prev[4 * i + k] += (scale * push[o + 3 + k]) / SELF_PUSH_UNITS;
+  }
+  push[o + 7] = Math.max(count, push[o + 7] - 1);
+  push.fill(0, o, o + 7);
+  push[o + 8] = 0;
 }

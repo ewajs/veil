@@ -5,8 +5,9 @@ import {
   allocateSelfCandidates,
   findSelfCandidates,
   SELF_CANDIDATES,
+  SELF_PUSH_SLOTS,
   SELF_REFRESH_SUBSTEPS,
-  selfCollisionDeltas,
+  selfCollisionPushes,
   type SelfCandidates,
 } from '../sim/selfCollision';
 import { untangleDeltas } from '../sim/untangle';
@@ -36,7 +37,10 @@ export class CpuWorld extends WorldCore {
   #force = new Float32Array(0);
   #bendLambda = new Float32Array(0);
   #self: SelfCandidates | null = null;
+  /** Untangling moves, `[x, y, z, marked]` per vertex. */
   #selfDelta = new Float32Array(0);
+  /** The self-contacts' sums (see `selfCollisionPushes`). */
+  #selfPush = new Int32Array(0);
   /** A soft grab's patch offsets, `[x, y, z, 0]` per patch vertex (see `pullGrabPatch`). */
   #grabOffsets = new Float32Array(4 * GRAB_PATCH_MAX);
   #state: CpuState = {
@@ -100,6 +104,7 @@ export class CpuWorld extends WorldCore {
     this.#bendLambda = new Float32Array(next.bend.count);
     this.#self = next.selfGrid.enabled ? allocateSelfCandidates(next) : null;
     this.#selfDelta = new Float32Array(next.restState.length);
+    this.#selfPush = new Int32Array(SELF_PUSH_SLOTS * next.vertexCount);
   }
 
   /** @inheritDoc */
@@ -157,11 +162,24 @@ export class CpuWorld extends WorldCore {
         } else {
           this.#selfDelta.fill(0);
         }
-        selfCollisionDeltas(pos, prev, this.layout, self.candidates, this.#selfDelta);
+        selfCollisionPushes(
+          pos,
+          prev,
+          this.layout,
+          self.candidates,
+          this.#selfDelta,
+          this.#selfPush,
+          plan.dt,
+        );
       }
       // After the solve, before the leash and the colliders, which win over the hand.
       if (params.grab) pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets);
-      constrainVertices(this.#state, this.layout, params, self ? this.#selfDelta : null);
+      constrainVertices(
+        this.#state,
+        this.layout,
+        params,
+        self ? { delta: this.#selfDelta, push: this.#selfPush } : null,
+      );
       updateVelocities(this.#state, vertexParams, params);
     }
   }
