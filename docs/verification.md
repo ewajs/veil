@@ -3,6 +3,21 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## A turning capsule carries the cloth around (Dec 30, 2026)
+
+Measured in Cloth (its page, M1 Pro, Chrome) on the turning dress form, two runs each, before
+(96c250e) and after. Lag: the most the front neckline (the skirt's hem) falls behind the form.
+
+| Garment                        | Lag before |  After | Worst edge before |     After |
+| ------------------------------ | ---------: | -----: | ----------------: | --------: |
+| Chiffon maxi, strongest breeze |     73–77° |    48° |         1.84–1.96 | 1.45–1.47 |
+| Chiffon maxi, default breeze   |     72–73° | 36–39° |         1.66–1.67 | 1.33–1.37 |
+| Satin slip                     |     54–55° |    39° |         1.46–1.47 |      1.28 |
+| Satin skirt                    |     39–41° | 31–33° |         1.40–1.43 | 1.22–1.28 |
+
+Median 120 fps before and after. To watch: 31 crossings for a moment on the satin skirt in one run of
+two, and one deep narrow fold down the slip's back that wasn't there before.
+
 ## Vertices stuck in a tangle are pushed clear (Dec 30, 2026)
 
 A vertex in a crossing for more than 20 substeps in a row keeps each untangling push for 10 substeps,
