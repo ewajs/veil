@@ -115,6 +115,7 @@ export class CpuWorld extends WorldCore {
     this.#state.pos.set(rest, a);
     this.#state.prev.set(rest, a);
     this.#state.vel.fill(0, a, b);
+    this.#selfDelta.fill(0, a, b);
   }
 
   /** @inheritDoc */
@@ -161,7 +162,14 @@ export class CpuWorld extends WorldCore {
       if (self) {
         const { pos, prev } = this.#state;
         if (this.options.untangle) {
-          untangleDeltas(pos, this.layout, self.candidates, SELF_CANDIDATES + 1, this.#selfDelta);
+          untangleDeltas(
+            pos,
+            this.layout,
+            self.candidates,
+            SELF_CANDIDATES + 1,
+            plan.dt,
+            this.#selfDelta,
+          );
         } else {
           this.#selfDelta.fill(0);
         }

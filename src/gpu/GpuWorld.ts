@@ -353,6 +353,7 @@ export class GpuWorld extends WorldCore {
     queue.writeBuffer(b.pos, 4 * start, rest);
     queue.writeBuffer(b.prev, 4 * start, rest);
     queue.writeBuffer(b.vel, 4 * start, new Float32Array(rest.length));
+    queue.writeBuffer(b.selfDelta, 4 * start, new Float32Array(rest.length));
   }
 
   /** @inheritDoc */
@@ -642,7 +643,7 @@ export class GpuWorld extends WorldCore {
         4 * (SELF_CANDIDATES + 1) * layout.vertexCount,
         GPUBufferUsage.STORAGE,
       ),
-      selfDelta: make('selfDelta', 16 * layout.vertexCount, GPUBufferUsage.STORAGE),
+      selfDelta: make('selfDelta', 16 * layout.vertexCount, storage),
       selfPush: make('selfPush', 4 * SELF_PUSH_SLOTS * layout.vertexCount, GPUBufferUsage.STORAGE),
       selfSteps: make(
         'selfSteps',

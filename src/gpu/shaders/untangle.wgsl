@@ -1,8 +1,9 @@
 // Untangling, every substep before selfCollide: each vertex that takes part in a crossing (an end
 // of an edge through a triangle, or a corner of a triangle an edge goes through) is pushed to
-// shorten the line where the two surfaces cut each other, and marked (w = 1) so selfCollide leaves
-// it alone. Every vertex's selfDelta is written. CPU twin: `untangleDeltas` and `untangleVertex` in
-// src/sim/untangle.ts, which explain the model.
+// shorten the line where the two surfaces cut each other, and marked (w above 0) so selfCollide leaves
+// it alone. The size of w is how tired the vertex is of crossings between neighbors, kept from one
+// substep to the next. Every vertex's selfDelta is written. CPU twin: `untangleDeltas` and
+// `untangleVertex` in src/sim/untangle.ts, which explain the model.
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> pos: array<vec4<f32>>;
@@ -69,6 +70,21 @@ fn has(t: vec4<u32>, v: u32) -> bool {
   return t.x == v || t.y == v || t.z == v;
 }
 
+// Whether an edge of the mesh joins an end of edge a–b to a corner of triangle t. Twin of
+// `areNeighbors`.
+fn areNeighbors(a: u32, b: u32, t: vec4<u32>) -> bool {
+  for (var end = 0u; end < 2u; end++) {
+    let v = select(b, a, end == 0u);
+    for (var k = vertexTriangleStart[v]; k < vertexTriangleStart[v + 1u]; k++) {
+      let u = triangles[vertexTriangles[k]];
+      if (has(t, u.x) || has(t, u.y) || has(t, u.z)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Which way edge a–b moves along the pierced triangle's normal: +1, −1 or 0. Twin of `untangleSign`.
 fn untangleSign(a: u32, b: u32, hit: Piercing) -> f32 {
   var g = vec3<f32>(0.0);
@@ -107,6 +123,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (v >= params.vertexCount) {
     return;
   }
+  let before = abs(selfDelta[v].w);
   selfDelta[v] = vec4<f32>(0.0);
   // Pinned, held, or part of a crossing the rest shape is sewn with.
   if (!(pos[v].w > 0.0) || restTangled[v] != 0u) {
@@ -118,6 +135,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let end = vertexTriangleStart[v + 1u];
   var sum = vec3<f32>(0.0);
   var hits = 0u;
+  var creased = false;
+  var effort = 0.0;
   let xv = pos[v].xyz;
   // How far v's own triangles reach from it: its longest edge.
   var reach = 0.0;
@@ -194,19 +213,29 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if ((restTangled[a] | restTangled[b] | restTangled[tri.x] | restTangled[tri.y] | restTangled[tri.z]) != 0u) {
           continue;
         }
+        // A crease tighter than the triangles: worth less the more tired this vertex is of it.
+        let neighbors = areNeighbors(a, b, tri);
+        creased = creased || neighbors;
+        let will = select(1.0, 1.0 - before, neighbors);
+        if (will <= 0.0) {
+          continue;
+        }
         let s = untangleSign(a, b, hit);
         if (s == 0.0) {
           continue;
         }
-        sum += weight * s * hit.n;
+        effort = max(effort, will);
+        sum += will * weight * s * hit.n;
         hits++;
       }
     }
   }
-  if (hits == 0u) {
-    return;
-  }
+  let tired = select(
+    max(0.0, before - params.dt / UNTANGLE_RECOVERY),
+    min(1.0, before + params.dt / UNTANGLE_PATIENCE),
+    creased,
+  );
   let len = length(sum);
-  let push = select(vec3<f32>(0.0), sum / len * UNTANGLE_STEP, len > 1e-12);
-  selfDelta[v] = vec4<f32>(push, 1.0);
+  let push = select(vec3<f32>(0.0), sum / len * (effort * UNTANGLE_STEP), len > 1e-12);
+  selfDelta[v] = vec4<f32>(push, select(-tired, max(tired, UNTANGLE_RESTED), hits > 0u));
 }

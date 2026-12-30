@@ -12,6 +12,12 @@
  * plane; the edge should go the way of the sign of `(g · E)(n · E)`, `E` the edge, and the triangle
  * the other way. Each vertex sums its share as an edge end and as a triangle corner (a gather: no
  * two threads write one vertex).
+ *
+ * Some crossings can't be undone: a crease tighter than the mesh's triangles, where an edge goes
+ * through a triangle one edge away from it. Pushed out, the crease folds it straight back in, and
+ * the pushes keep the cloth stirring for good. So a vertex tires of those ({@link UNTANGLE_PATIENCE}):
+ * once tired it leaves them alone, and the contacts hold the crease as it is. It never tires of a
+ * crossing between parts farther apart along the mesh, which are layers that belong apart.
  */
 import type { WorldLayout } from '../model/layout';
 import { SELF_CANDIDATES } from './selfCollision';
@@ -25,6 +31,15 @@ export const UNTANGLE_STEP = 0.001;
  * the neighbors in the same smooth sheet, which lie in the plane give or take rounding.
  */
 export const UNTANGLE_PLANE_TOLERANCE = 1e-6;
+
+/**
+ * How long a vertex keeps pushing a crossing between neighbors (an edge and a triangle one edge
+ * apart) before it gives up, seconds: its push fades to nothing over this time.
+ */
+export const UNTANGLE_PATIENCE = 1;
+
+/** How long a vertex that gave up takes to be fully rested, once out of such crossings, seconds. */
+export const UNTANGLE_RECOVERY = 5;
 
 /** Below this length the contour's curvature `g` gives no direction (a straight stretch). */
 export const UNTANGLE_MIN_CURVATURE = 1e-3;
@@ -134,16 +149,50 @@ export function untangleSign(
   return s > 0 ? 1 : s < 0 ? -1 : 0;
 }
 
+/** Whether an edge of the mesh joins an end of edge `a–b` to a corner of triangle `tri`. */
+export function areNeighbors(
+  layout: WorldLayout,
+  a: number,
+  b: number,
+  tri: readonly number[],
+): boolean {
+  const { triangles, vertexTriangleStart, vertexTriangles } = layout;
+  for (let end = 0; end < 2; end++) {
+    const v = end === 0 ? a : b;
+    for (let k = vertexTriangleStart[v]; k < vertexTriangleStart[v + 1]; k++) {
+      for (let e = 0; e < 3; e++) {
+        const u = triangles[4 * vertexTriangles[k] + e];
+        if (u === tri[0] || u === tri[1] || u === tri[2]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** What {@link untangleVertex} finds for one vertex. */
+interface Untangling {
+  /** Its push for this substep, meters. */
+  x: number;
+  y: number;
+  z: number;
+  /** How many crossings push it (0: none, and no push). */
+  hits: number;
+  /** Whether it takes part in a crossing between neighbors, given up on or not. */
+  creased: boolean;
+}
+
 /** Scratch for {@link untangleVertex}: a plane per candidate. */
 const planes = new Float64Array(4 * SELF_CANDIDATES);
 
 /**
- * Vertex `v`'s untangling push for this substep into `out` (`[x, y, z]`, meters), and how many
- * crossings it takes part in (0: none, `out` zero). As an end of an edge that pierces one of its
+ * Vertex `v`'s untangling push for this substep, into `out`. As an end of an edge that pierces one of its
  * candidate triangles, it moves with the edge; as a corner of a triangle that an edge of one of its
  * candidate triangles pierces, with the triangle. The pushes are averaged and scaled to
  * {@link UNTANGLE_STEP}. `candidates` holds, every `stride` entries, a count and that many
  * triangles (see `findSelfCandidates`).
+ *
+ * `tired` (0–1) is how far `v` has given up on crossings between neighbors: they weigh `1 − tired`,
+ * and the push is as strong as the least given up of its crossings.
  *
  * A candidate is skipped when it is out of reach of `v`'s triangles (bounding spheres), and a pair of
  * a candidate and one of `v`'s own triangles is tested only if the own triangle has corners on both
@@ -157,12 +206,14 @@ export function untangleVertex(
   candidates: Uint32Array,
   stride: number,
   v: number,
-  out: number[],
-): number {
+  tired: number,
+  out: Untangling,
+): void {
   const { triangles, vertexTriangleStart, vertexTriangles, triangleBoundary, restTangled } = layout;
   const count = candidates[stride * v];
-  out[0] = out[1] = out[2] = 0;
-  let hits = 0;
+  out.x = out.y = out.z = out.hits = 0;
+  out.creased = false;
+  let effort = 0;
   let sx = 0;
   let sy = 0;
   let sz = 0;
@@ -170,7 +221,7 @@ export function untangleVertex(
     sx += weight * n[0];
     sy += weight * n[1];
     sz += weight * n[2];
-    hits++;
+    out.hits++;
   };
   const start = vertexTriangleStart[v];
   const end = vertexTriangleStart[v + 1];
@@ -288,44 +339,58 @@ export function untangleVertex(
         // A crossing with a vertex of one the rest shape is sewn with: leave it to the sewn shape.
         if (restTangled[a] || restTangled[b] || restTangled[tri[0]]) continue;
         if (restTangled[tri[1]] || restTangled[tri[2]]) continue;
+        const neighbors = areNeighbors(layout, a, b, tri);
+        if (neighbors) out.creased = true;
+        const will = neighbors ? 1 - tired : 1;
+        if (will <= 0) continue;
         const sign = untangleSign(pos, layout, a, b, hit);
         if (sign === 0) continue;
-        const weight = (triangleBoundary[q < 3 ? t : ct] >> e) & 1 ? 1 : 0.5;
+        effort = Math.max(effort, will);
+        const weight = will * ((triangleBoundary[q < 3 ? t : ct] >> e) & 1 ? 1 : 0.5);
         add((q < 3 ? weight : -weight) * sign, hit.n);
       }
     }
   }
-  if (hits === 0) return 0;
   const len = Math.hypot(sx, sy, sz);
   if (len > 1e-12) {
-    out[0] = (sx / len) * UNTANGLE_STEP;
-    out[1] = (sy / len) * UNTANGLE_STEP;
-    out[2] = (sz / len) * UNTANGLE_STEP;
+    const scale = (effort * UNTANGLE_STEP) / len;
+    out.x = sx * scale;
+    out.y = sy * scale;
+    out.z = sz * scale;
   }
-  return hits;
 }
 
-const push = [0, 0, 0];
+const found: Untangling = { x: 0, y: 0, z: 0, hits: 0, creased: false };
+
+/** What `w` holds for a vertex being untangled that isn't tired at all: it has to be above 0. */
+export const UNTANGLE_RESTED = 1e-6;
 
 /**
- * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
- * w]` per vertex, `w` 1 where the vertex takes part in a crossing, else all 0). Self-collision
- * (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
+ * Every vertex's untangling push for this substep of `dt` seconds (`untangle.wgsl`), into `delta`
+ * (`[dx, dy, dz, w]` per vertex). `w` is how tired the vertex is of its crossings between neighbors
+ * (see {@link UNTANGLE_PATIENCE}), kept from one substep to the next: above 0 while the vertex is
+ * being untangled, 0 or below while it isn't. Self-collision (`selfCollisionPushes`) runs next and
+ * leaves those being untangled alone.
  */
 export function untangleDeltas(
   pos: Float32Array,
   layout: WorldLayout,
   candidates: Uint32Array,
   stride: number,
+  dt: number,
   delta: Float32Array,
 ): void {
-  delta.fill(0);
   for (let v = 0; v < layout.vertexCount; v++) {
+    const before = Math.abs(delta[4 * v + 3]);
+    delta[4 * v] = delta[4 * v + 1] = delta[4 * v + 2] = delta[4 * v + 3] = 0;
     if (!(pos[4 * v + 3] > 0) || layout.restTangled[v]) continue;
-    if (untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
-    delta[4 * v] = push[0];
-    delta[4 * v + 1] = push[1];
-    delta[4 * v + 2] = push[2];
-    delta[4 * v + 3] = 1;
+    untangleVertex(pos, layout, candidates, stride, v, before, found);
+    const tired = found.creased
+      ? Math.min(1, before + dt / UNTANGLE_PATIENCE)
+      : Math.max(0, before - dt / UNTANGLE_RECOVERY);
+    delta[4 * v] = found.x;
+    delta[4 * v + 1] = found.y;
+    delta[4 * v + 2] = found.z;
+    delta[4 * v + 3] = found.hits > 0 ? Math.max(tired, UNTANGLE_RESTED) : -tired;
   }
 }

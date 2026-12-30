@@ -118,7 +118,8 @@ edge passing through one of its candidate triangles, or a corner of one of its o
 candidate's edge passes through, moves 1 mm along the summed directions that shorten the contour
 where the two surfaces cut (a simplified intersection contour minimization, Volino &
 Magnenat-Thalmann 2006), and skips the contacts that substep, which would hold it on the side it
-went to. Crossings the rest shape already has within two edges of their triangle (at seams where
+went to. A crossing between an edge and a triangle one edge apart is a crease tighter than the mesh:
+a vertex gives up on those over `UNTANGLE_PATIENCE`. Crossings the rest shape already has within two edges of their triangle (at seams where
 pieces meet) are left alone. See [Self-collision](../guide/self-collision#untangling).
 
 ### Collide

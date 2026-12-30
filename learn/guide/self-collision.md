@@ -122,12 +122,16 @@ panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes 
   of a millimeter at most. The skirt explorer above counts them.
 - **Folds tighter than a triangle.** A crease sharper than the mesh can draw has its two sides
   closer than a triangle apart. The mesh can't tell such a fold from a flat patch, and it can
-  cross; untangling then undoes it, but it may cross again while the crease lasts. A finer mesh
-  resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
+  cross. Untangling pushes it apart, but the crease may fold it straight back in, and pushing for
+  ever would keep the cloth stirring. So where the edge and the triangle that cross are neighbors
+  (one edge apart), a point gives up: its push fades away over a second, and the contacts then hold
+  the crease as it is, crossed by a few millimeters inside the fold. Layers that crossed are never
+  given up on. A finer mesh resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
   [Wind](./wind)) shows it in strong gusts: nothing holds its front out, so the front crumples
   onto the back and its hem folds under. In a breeze, or around a body, it doesn't.
 - **A heap that lies perfectly still.** A cloth dropped in a pile on the floor calms down but keeps
-  a slow stir: its tight folds go on crossing and being untangled (see above). Garments on a body or
+  a slow stir, about 2.5 cm/s on average (7 cm/s if untangling never gave up on creases): some of
+  its folds go on crossing and being untangled. Garments on a body or
   a hanger, and layers lying flat, do come to rest.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
   than about 3.5 m/s can be missed. Untangling brings them back, at 0.6 m/s (a millimeter per
@@ -245,6 +249,16 @@ translational form: Volino and Magnenat-Thalmann move the surfaces along the gra
 contour's length, computed over the whole contour; here each piercing gives a direction from its
 neighbors only, and every move has the same length, so the pass needs no contour to be traced and
 works one vertex per thread.
+
+Crossings between neighbors, where an edge of the mesh joins an end of the edge to a corner of the
+triangle, tire a vertex: with $\tau \in [0, 1]$ how tired it is, they weigh $1 - \tau$ in its sum,
+and the move is $h_u$ times the largest weight among its crossings (1 as soon as one of them is
+between layers). $\tau$ grows by $\Delta t / 1\text{ s}$ each substep the vertex takes part in such a
+crossing (`UNTANGLE_PATIENCE`) and shrinks by $\Delta t / 5\text{ s}$ otherwise
+(`UNTANGLE_RECOVERY`). A vertex that has given up on all its crossings isn't marked, so its contacts
+come back and keep the crease on the sides it has. On eight heaps of a 60 cm cloth with 2.5 cm
+triangles, the mean speed 8 to 9 s after the drop went from 68 to 26 mm/s. The price is more creases
+left crossed (from 9.5 to 16 edges, out of about 1,800); crossings between layers stayed at 4.
 
 Crossings sewn into the rest shape at seams are exempt: when the cloth is added, every edge that
 passes through a triangle in the rest positions, with an end at most two edges from one of the

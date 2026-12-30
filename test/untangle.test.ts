@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../src/cpu/CpuWorld';
+import { createGrid } from '../src/meshes/grid';
 import { buildClothModel } from '../src/model/cloth';
 import { buildLayout } from '../src/model/layout';
 import {
@@ -11,7 +12,7 @@ import {
   findSelfCandidates,
   SELF_CANDIDATES,
 } from '../src/sim/selfCollision';
-import { pierce, UNTANGLE_STEP, untangleDeltas } from '../src/sim/untangle';
+import { pierce, UNTANGLE_PATIENCE, UNTANGLE_STEP, untangleDeltas } from '../src/sim/untangle';
 import type { ClothSpec } from '../src/types';
 import { crossingEdgesOfAll, leastGapAbove } from './crossings';
 import { run, tangledSheets, TANGLE_HEIGHT } from './scenes';
@@ -48,7 +49,7 @@ describe('untangling', () => {
     const pos = layout.restState;
     findSelfCandidates(pos, new Float32Array(pos.length), layout, 1 / 120, search);
     const delta = new Float32Array(pos.length);
-    untangleDeltas(pos, layout, candidates, SELF_CANDIDATES + 1, delta);
+    untangleDeltas(pos, layout, candidates, SELF_CANDIDATES + 1, 1 / 600, delta);
     const upper = layout.ranges[1].vertexStart;
     // Net vertical push per sheet. A few vertices go the other way where the triangulated contour
     // bends inwards (shortening it there means moving outwards); measured 8 of 9 up, 12 of 16 down.
@@ -82,8 +83,65 @@ describe('untangling', () => {
     findSelfCandidates(pos, new Float32Array(pos.length), layout, 1 / 120, search);
     expect(candidates[(SELF_CANDIDATES + 1) * 120]).toBeGreaterThan(0); // they are close
     const delta = new Float32Array(pos.length);
-    untangleDeltas(pos, layout, candidates, SELF_CANDIDATES + 1, delta);
+    untangleDeltas(pos, layout, candidates, SELF_CANDIDATES + 1, 1 / 600, delta);
     expect(delta.every((x) => x === 0)).toBe(true);
+  });
+
+  /**
+   * The strongest push, before and after `seconds` of the same crossing, in steps, for a cloth held
+   * in `posed` positions.
+   */
+  const strongest = (specs: ClothSpec[], posed: Float32Array | null, seconds: number) => {
+    const layout = buildLayout(specs.map((s) => buildClothModel(s)));
+    const pos = layout.restState.slice();
+    posed?.forEach((x, i) => (pos[4 * Math.floor(i / 3) + (i % 3)] = x));
+    const search = allocateSelfCandidates(layout);
+    findSelfCandidates(pos, new Float32Array(pos.length), layout, 1 / 120, search);
+    const delta = new Float32Array(pos.length);
+    const now = () => {
+      untangleDeltas(pos, layout, search.candidates, SELF_CANDIDATES + 1, 1 / 600, delta);
+      let most = 0;
+      let marked = 0;
+      for (let v = 0; v < layout.vertexCount; v++) {
+        most = Math.max(most, Math.hypot(delta[4 * v], delta[4 * v + 1], delta[4 * v + 2]));
+        if (delta[4 * v + 3] > 0) marked++;
+      }
+      return { push: most / UNTANGLE_STEP, marked };
+    };
+    const first = now();
+    for (let s = 1; s < 600 * seconds; s++) now();
+    return { first, last: now() };
+  };
+
+  it('gives up on a crease tighter than the triangles, and hands it back to the contacts', () => {
+    // A strip of 2.5 cm triangles, creased: two columns folded back over the ones before them so
+    // steeply that they cut through their neighbors.
+    const g = createGrid({ width: 0.15, height: 0.1, columns: 6, rows: 4, plane: 'xz' });
+    const posed = g.positions.slice();
+    for (let v = 0; v < posed.length / 3; v++) {
+      const column = v % g.stride;
+      const [x, y] = [
+        [-0.025, 0],
+        [0, 0],
+        [0.02, 0.008],
+        [0.0, 0.004],
+        [0.02, -0.006],
+        [0.045, -0.006],
+        [0.07, -0.006],
+      ][column];
+      posed[3 * v] = x + (Math.floor(v / g.stride) % 2) * 0.003;
+      posed[3 * v + 1] = y;
+    }
+    const { first, last } = strongest([g], posed, 1.1 * UNTANGLE_PATIENCE);
+    expect(first.marked).toBeGreaterThan(0);
+    expect(first.push).toBeCloseTo(1, 3);
+    expect(last).toEqual({ push: 0, marked: 0 });
+  });
+
+  it('never gives up on layers that crossed', () => {
+    const { first, last } = strongest(tangledSheets(), null, 3 * UNTANGLE_PATIENCE);
+    expect(first.push).toBeCloseTo(1, 3);
+    expect(last).toEqual(first);
   });
 
   /** The tangled sheets' crossing edges after each of `times` seconds. */

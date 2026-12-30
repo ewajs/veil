@@ -77,6 +77,8 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `SELF_PER_CELL`         | 8     | candidates kept per grid cell before merging                                |
 | `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
 | `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
+| `UNTANGLE_PATIENCE`     | 1 s   | how long a vertex pushes a crossed crease before it leaves it alone         |
+| `UNTANGLE_RECOVERY`     | 5 s   | how long it then takes to be willing again, once out of the crease          |
 | `SEAM_RINGS`            | 2     | crossings at rest this many edges apart or fewer count as a seam's, exempt  |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine

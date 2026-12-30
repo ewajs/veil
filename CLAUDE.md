@@ -122,8 +122,7 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   forever (Cloth's satin maxi on the form: 15.8 → 3.9 mm/s after 8 s, CPU). One scale per contact, 1 / the largest
   contact count of its four vertices, keeps action equal to reaction; averaging per vertex doesn't
   (stayed at 11). Overlap from before the substep adds no velocity past 0.2 m/s, or stacked layers
-  buzz. Floor heaps still stir (~60 mm/s, from 110–180): their tight folds keep crossing and
-  untangling; softer or velocity-free untangling makes it worse. Past a hem
+  buzz. Floor heaps still stir (see Untangling). Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
   under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead: 37 ms at 26k vertices);
   milestone 6.
@@ -140,6 +139,12 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   and body at a neckline) are exempt (`restTangled`, found at load): pushing them only fought the
   stretch constraints, every substep (the gate's hoodie: GPU 5 → 14 ms, edges stretched 3×).
   Farther ones are mesh flaws (a collar through panels) and get undone.
+  **Creases tighter than the triangles** can't be undone: 2–3 crossings between an edge and a
+  triangle one edge apart, pushed forever, kept whole floor heaps stirring (Dec 30, 2026). A vertex
+  now tires of those over 1 s (`UNTANGLE_PATIENCE`, kept in `selfDelta.w`) and the contacts hold the
+  crease: 68 → 26 mm/s over eight CPU heaps, for a few more crossed creases. Tried and worse or no
+  better: softer, velocity-free or balanced pushes, a contact speed limit, damping slow contacts,
+  tiring of every crossing (leaves real layers crossed). Likely root fix: edge–edge contacts.
 - **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
   frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
   the pin.
