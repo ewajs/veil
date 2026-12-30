@@ -59,7 +59,9 @@ A collider can move: the demo's adapter will move it with a character's arm, and
   through the cloth in one go.
 - **Friction against the moving surface.** The slide is measured relative to the surface's own
   motion over the substep. A ball rising under a cloth lifts it; a moving belt carries a cloth along;
-  a cloth on a still floor stays where it is.
+  a cloth on a still floor stays where it is. A body that turns carries its clothes around: a
+  capsule lying across the body turns with it, and its front and back sweep sideways even though its
+  middle stays put.
 
 ## What it doesn't do (yet)
 
@@ -67,8 +69,9 @@ A collider can move: the demo's adapter will move it with a character's arm, and
 - **Tunneling**: only positions are checked, not the path between them. With 600 substeps per
   second, a vertex at 5 m/s moves under a centimeter per substep, so a 3 cm rail is safe. A
   millimeter-thin collider would not be.
-- **Spinning bodies**: a collider's motion is a translation. A spinning ball rubs the cloth as if it
-  were still.
+- **A capsule or a ball spinning about its own axis.** Veil works out how a surface moved from
+  where the shape's points went, and a spin like that moves none of them (a neck that turns, a
+  rolling pin). It rubs the cloth as if it were still.
 
 ## The precise version
 
@@ -107,6 +110,20 @@ This is the position-level friction of Macklin et al. 2014 ("Unified Particle Ph
 Real-Time Applications"). The collider's pose at fraction $f$ of the frame is a linear blend of its
 pose at the last frame and its new one; a substep from $f_0$ to $f$ uses the pose at $f$ for the
 contact and the difference between $f_0$ and $f$ for $\mathbf{m}$.
+
+For a capsule, $\mathbf{m}$ has two parts: how far the axis point $\mathbf{q}$ moved (the same
+fraction along the segment in both poses), and how far the offset from the axis to the surface,
+$\mathbf{L} = r\mathbf{n}$, swung as the axis turned from direction $\mathbf{u}_0$ to
+$\mathbf{u}$:
+
+$$
+\mathbf{m} = \mathbf{q} - \mathbf{q}_0 + \mathbf{L} - R\mathbf{L}, \qquad
+R\mathbf{L} = \mathbf{L} + \mathbf{w}\times\mathbf{L} +
+\frac{\mathbf{w}\times(\mathbf{w}\times\mathbf{L})}{1 + \mathbf{u}\cdot\mathbf{u}_0},
+\qquad \mathbf{w} = \mathbf{u}\times\mathbf{u}_0
+$$
+
+$R$ is the smallest rotation that takes $\mathbf{u}$ back to $\mathbf{u}_0$ (Rodrigues' formula).
 
 Collisions run last in the substep, in the same per-vertex pass as long-range attachments (next
 chapter), so nothing undoes them before the velocities are computed. Each vertex writes only

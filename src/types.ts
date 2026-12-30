@@ -169,7 +169,9 @@ export interface CapsuleCollider extends ColliderBase {
 
 /**
  * A solid shape the cloth can't pass through. Move it between frames with `updateCollider`: the
- * cloth sees it move smoothly through the frame's substeps, and friction drags the cloth along.
+ * cloth sees it move smoothly through the frame's substeps, and friction drags the cloth along. Only
+ * motion that moves the shape's points counts: a capsule or a ball that spins about its own axis rubs
+ * the cloth as if it were still.
  */
 export type ColliderSpec = PlaneCollider | SphereCollider | CapsuleCollider;
 

@@ -5,8 +5,18 @@
 import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../src/cpu/CpuWorld';
 import { createGrid } from '../src/meshes/grid';
+import { collideVertex, packColliders, resolveCollider } from '../src/sim/colliders';
 import { MAX_COLLIDERS, type ClothSpec, type Material, type Vec3 } from '../src/types';
-import { edgeStretch, hangingSquare, hemHeight, lowest, meanSpeed, run, single } from './scenes';
+import {
+  edgeStretch,
+  hangingSquare,
+  hemHeight,
+  lowest,
+  meanSpeed,
+  run,
+  single,
+  tube,
+} from './scenes';
 
 /** Default cloth thickness: how far it keeps from colliders. */
 const THICKNESS = 0.003;
@@ -132,6 +142,42 @@ describe('colliders', () => {
     const p = world.positions(cloth);
     for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]);
     expect(top).toBeCloseTo(0.9 + 0.4 + THICKNESS, 2); // lifted with the ball
+  });
+
+  it('a capsule that turns carries the cloth around, its middle too', () => {
+    // A body wider than deep: a horizontal capsule, turning about the vertical through its middle.
+    const pose = (angle: number) => {
+      const [x, z] = [0.06 * Math.cos(angle), -0.06 * Math.sin(angle)];
+      return { kind: 'capsule', a: [-x, 0, -z], b: [x, 0, z], radius: 0.1, friction: 1 } as const;
+    };
+    // The contact alone: a vertex 1 mm inside the front, at the middle of the axis (which stays
+    // put), ends stuck to the surface point it was under.
+    const front = (angle: number, r: number) => [r * Math.sin(angle), 0, r * Math.cos(angle)];
+    const colliders = packColliders([
+      { from: resolveCollider(pose(0.3)), to: resolveCollider(pose(0.301)) },
+    ]);
+    const pos = Float32Array.from([...front(0.3, 0.099), 1]);
+    collideVertex(pos, pos.slice(), 0, colliders, 1, 0, 1, 0, 1);
+    front(0.301, 0.1).forEach((x, k) => expect(pos[k]).toBeCloseTo(x, 5));
+
+    // A snug sash around it goes round with it: a quarter turn in one second.
+    const world = createCpuWorld({ gravity: [0, 0, 0] });
+    const sash = tube(0.13, 0.05, 32, 2, 0.025);
+    const cloth = world.addCloth({ ...sash, material: { friction: 1 } });
+    const body = world.addCollider(pose(0));
+    run(world, 0.5);
+    const before = world.positions(cloth);
+    for (let f = 1; f <= 60; f++) {
+      world.updateCollider(body, pose(((Math.PI / 2) * f) / 60));
+      world.step(1 / 60);
+    }
+    const after = world.positions(cloth);
+    let turned = 0;
+    for (let i = 0; i < before.length; i += 3) {
+      const [x0, z0, x1, z1] = [before[i], before[i + 2], after[i], after[i + 2]];
+      turned += Math.atan2(z0 * x1 - x0 * z1, x0 * x1 + z0 * z1) / (before.length / 3);
+    }
+    expect(turned / (Math.PI / 2)).toBeGreaterThan(0.95);
   });
 
   it('holds MAX_COLLIDERS colliders, every one of them active, and refuses one more', () => {
