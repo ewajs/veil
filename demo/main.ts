@@ -137,6 +137,12 @@ async function main(): Promise<void> {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -2;
   sun.shadow.camera.right = sun.shadow.camera.top = 2;
+  // A shadow texel is 2 mm wide: compared a little off the surface, or the cloth shades itself in
+  // stripes. A short depth range keeps the bias in millimeters.
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 10;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.006;
   scene.add(sun);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(4, 64),
