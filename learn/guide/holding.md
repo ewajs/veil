@@ -42,6 +42,21 @@ loosened:
 - **Studying the solver itself.** `attachments: false` turns them off, as the energy explorer in
   chapter 6 does, so you see the constraints alone.
 
+## Pins that move
+
+A waistband sits on a body, and the body walks. `world.updatePins(cloth, positions)` takes the new
+place of every pinned vertex, `[x, y, z]` each, in the order of the cloth's `pinned`. Call it
+before `step`, every frame that they move; pins you don't move stay where they are.
+
+Jumping them there at once would yank the fabric: at 60 frames a second, a waist walking at 1 m/s
+moves 1.7 cm per frame, more than half a triangle. So the pins travel in a straight line from their
+last place to the new one, a little per substep, as colliders do. The rest is ordinary physics. The
+fabric below lags behind, because only the pins pull it, then swings past when they stop. Leashes
+hold on to their pin wherever it goes, so a skirt carried along doesn't stretch.
+
+Move the body's colliders in the same frame (`updateCollider`), or the pins and the body they sit
+on part for a moment.
+
 ## Grabbing
 
 To drag a cloth with the mouse, `world.grab(cloth, vertex, target)` takes hold of one vertex. Each
@@ -101,6 +116,11 @@ bending and before collisions, so a collider always wins over a leash.
 ending at fraction $f$ of the frame puts the held vertex at $\mathbf{g}_0 + f(\mathbf{g}_1 -
 \mathbf{g}_0)$, during the prediction step.
 
+**Moving pins.** The same, for each pin: from its place at the last frame to the one given to
+`updatePins`, in a pass of its own (`movePins`) right after the prediction, which has saved where it
+was; its velocity then comes out of the displacement like any vertex's. The pass runs only on
+frames when some pin moves. A grabbed pin follows the hand instead.
+
 **Grab patch.** Dijkstra from the grabbed vertex $c$ over the rest mesh's edges, stopped at the
 radius $r$, gives the patch: each vertex $j$ within distance $d_j < r$ (at most 256, the nearest),
 held with firmness $h_j = 1 - d_j/r$. On the first substep the offsets
@@ -123,9 +143,12 @@ fully for free vertices, not at all for the grabbed one (as for pins), in propor
 - `constrainVertices` in `src/cpu/kernels.ts` and `collide.wgsl`: the leash, every substep.
 - `grab`, `moveGrab`, `release` in `src/world/WorldCore.ts`, and the prediction step (`predict` in
   `src/cpu/kernels.ts`, `predict.wgsl`) that moves the held vertex.
+- `updatePins` in `src/world/WorldCore.ts`; `packMovingPins` and `movePins` in `src/sim/pins.ts`, and
+  `movePins.wgsl`.
 - `buildGrabPatch` in `src/model/grabPatch.ts`: the patch, on the CPU at `grab`. `pullGrabPatch`
   in `src/cpu/kernels.ts` and `grabPatch.wgsl`: the pull, one thread per patch vertex.
 - `demo/grab.ts`: picking the vertex under the mouse and dragging it on a plane facing the camera.
-- The tests: the long-range attachment and grab tests in `test/collisions.test.ts`.
+- The tests: the long-range attachment and grab tests in `test/collisions.test.ts`; moving pins in
+  `test/pins.test.ts`.
 
 :::

@@ -75,6 +75,8 @@ export interface CompareOptions {
    * holding a patch of `radius` around it (see `GrabOptions`).
    */
   readonly drag?: { readonly vertex: number; readonly by: Vec3; readonly radius?: number };
+  /** Move every pin of the scene's cloth in a straight line by this much over the run, meters. */
+  readonly movePins?: Vec3;
   /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
   readonly bendScale?: number;
   /** Self-collision for the scene's cloth (see `ClothSpec.selfCollision`). Default on. */
@@ -257,7 +259,7 @@ window.harness = {
     id,
     frames,
     frameDt,
-    { world = {}, wind, drag, bendScale, selfCollision, crossings, material } = {},
+    { world = {}, wind, drag, movePins, bendScale, selfCollision, crossings, material } = {},
   ) {
     const scene = SCENES[id]();
     const spec: ClothSpec = {
@@ -290,10 +292,18 @@ window.harness = {
         (i) => spec.positions[3 * v + i] + k * (drag?.by[i] ?? 0),
       ) as unknown as Vec3;
     };
+    // Where the pins are meant to be after frame f.
+    const pinsAt = (f: number, by: Vec3) =>
+      Float32Array.from(
+        [...(spec.pinned ?? [])].flatMap((v) =>
+          [0, 1, 2].map((i) => spec.positions[3 * v + i] + (f / frames) * by[i]),
+        ),
+      );
     const run = (w: typeof cpu | typeof gpu, cloth: typeof c): void => {
       if (drag) w.grab(cloth, drag.vertex, dragTarget(0), { radius: drag.radius });
       for (let f = 0; f < frames; f++) {
         if (drag) w.moveGrab(dragTarget(f + 1));
+        if (movePins) w.updatePins(cloth, pinsAt(f + 1, movePins));
         w.step(frameDt);
       }
     };

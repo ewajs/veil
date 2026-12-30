@@ -94,6 +94,11 @@ passes (see [Bending](../guide/bending#the-limit-of-one-pass-per-substep)).
 
 Air density is fixed at 1.225 kg/m³ (`AIR_DENSITY`).
 
+## Moving things
+
+`world.updatePins(cloth, positions)` moves a cloth's pinned vertices: `[x, y, z]` per pin, in the
+order of `pinned`, reached smoothly over the next `step` (see [Holding](../guide/holding)).
+
 ## Colliders
 
 `world.addCollider(spec)` returns a handle for `updateCollider(handle, spec)` (move it; the substeps

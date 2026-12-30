@@ -21,6 +21,7 @@ import closest from './shaders/closest.wgsl?raw';
 import collide from './shaders/collide.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import grabPatch from './shaders/grabPatch.wgsl?raw';
+import movePins from './shaders/movePins.wgsl?raw';
 import output from './shaders/output.wgsl?raw';
 import predict from './shaders/predict.wgsl?raw';
 import selfCandidates from './shaders/selfCandidates.wgsl?raw';
@@ -90,6 +91,11 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
     ],
+  },
+  movePins: {
+    label: 'movePins',
+    source: movePins,
+    bindings: ['params', 'storage', 'read-only-storage'],
   },
   stretch: {
     label: 'stretch',

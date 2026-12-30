@@ -38,8 +38,10 @@ export interface ClothModel {
   readonly triangleCount: number;
   /** Rest positions, `[x, y, z]` per vertex, meters. */
   readonly restPositions: Float32Array;
-  /** Inverse mass per vertex, 1/kg; 0 for pinned vertices (they never move). */
+  /** Inverse mass per vertex, 1/kg; 0 for pinned vertices (nothing pushes them). */
   readonly invMass: Float32Array;
+  /** The pinned vertices, in the spec's order. */
+  readonly pinned: Uint32Array;
   /** Triangle vertex indices, three per triangle. */
   readonly triangles: Uint32Array;
   /**
@@ -261,6 +263,7 @@ export function buildClothModel(spec: ClothSpec): ClothModel {
     triangleCount,
     restPositions: Float32Array.from(positions),
     invMass,
+    pinned: Uint32Array.from(spec.pinned ?? []),
     triangles: Uint32Array.from(triangles),
     vertexTriangleStart,
     vertexTriangles,

@@ -42,7 +42,8 @@ $$
 \mathbf{x} \mathrel{+}= h\,\mathbf{v}
 $$
 
-Pinned vertices ($w = 0$) don't move. The grabbed vertex (inverse mass set to 0 while held) is put
+Pinned vertices ($w = 0$) don't move, except those given a new place with `updatePins`, which the
+`movePins` pass blends across the frame the same way as the grab below. The grabbed vertex (inverse mass set to 0 while held) is put
 at its target blended across the frame: $\mathbf{g}_0 + f(\mathbf{g}_1 - \mathbf{g}_0)$ at the
 substep's end fraction $f$ (see [Holding and grabbing](../guide/holding)).
 

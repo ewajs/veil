@@ -1,5 +1,6 @@
 import { GRAB_PATCH_MAX, type GrabPatch } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
+import { PIN_FLOATS } from '../sim/pins';
 import type { SubstepPlan } from '../sim/schedule';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
@@ -165,6 +166,8 @@ interface Buffers {
   readonly grabPatch: GPUBuffer;
   /** The patch's offsets from the grabbed vertex, taken on the grab's first substep. */
   readonly grabOffsets: GPUBuffer;
+  /** The pins that move this frame (see `packMovingPins`). */
+  readonly pins: GPUBuffer;
 }
 
 interface Readback {
@@ -356,6 +359,9 @@ export class GpuWorld extends WorldCore {
   protected simulate(plan: SubstepPlan): void {
     const started = performance.now();
     const { vertexCount, triangleCount, stretch, bend } = this.layout;
+    const pins = this.movingPins();
+    const pinCount = pins.length / PIN_FLOATS;
+    if (pinCount > 0) this.#device.queue.writeBuffer(this.#requireBuffers().pins, 0, pins);
     for (let s = 0; s < plan.count; s++) {
       const grab = this.substepGrab(s, plan);
       writeParams(this.#paramsData, s * this.#paramsStride, {
@@ -373,6 +379,7 @@ export class GpuWorld extends WorldCore {
         colliderCount: this.colliderCount,
         grabPatchCount: grab?.patch?.vertices.length ?? 0,
         grabCapture: grab?.capture ?? false,
+        pinCount,
       });
     }
     if (this.colliderCount > 0) {
@@ -470,6 +477,7 @@ export class GpuWorld extends WorldCore {
       if (self.enabled && s % SELF_REFRESH_SUBSTEPS === 0) search(offset, s);
       run('aero', [offset], triangleCount);
       run('predict', [offset], vertexCount);
+      run('movePins', [offset], pinCount);
       if (EXPERIMENTS.oneDispatchPerKind) {
         // The two whole-set ranges sit after the color runs (see #rangesData).
         run('stretch', [offset, (stretchColors + 2 * bendColors) * stride], stretch.count);
@@ -643,6 +651,7 @@ export class GpuWorld extends WorldCore {
       ),
       grabPatch: make('grabPatch', 16 * GRAB_PATCH_MAX, storage),
       grabOffsets: make('grabOffsets', 16 * GRAB_PATCH_MAX, GPUBufferUsage.STORAGE),
+      pins: make('pins', 4 * PIN_FLOATS * Math.max(1, layout.pinCount), storage),
     };
   }
 
@@ -737,6 +746,7 @@ export class GpuWorld extends WorldCore {
         b.vertexTriangles,
         b.force,
       ]),
+      movePins: group('movePins', [b.pos, b.pins]),
       stretch: group('stretch', [
         b.pos,
         b.prev,

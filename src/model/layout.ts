@@ -50,6 +50,8 @@ export interface WorldLayout {
   readonly vertexCount: number;
   /** Total triangles. */
   readonly triangleCount: number;
+  /** Pinned vertices of every cloth together. */
+  readonly pinCount: number;
   /** One range per cloth, in the order given. */
   readonly ranges: readonly ClothRange[];
   /** Rest state, `[x, y, z, invMass]` per vertex. */
@@ -210,6 +212,7 @@ export function buildLayout(models: readonly ClothModel[]): WorldLayout {
   return {
     vertexCount,
     triangleCount,
+    pinCount: models.reduce((n, m) => n + m.pinned.length, 0),
     ranges,
     restState,
     triangles,
