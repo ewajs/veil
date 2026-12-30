@@ -41,7 +41,21 @@ runs of each; averages from second 8 to second 10, crossings at the end.
 
 About twice the frames for the same speed of motion. Longer substeps instead of fewer kept real time
 but let 2 to 3.5 times as many edges through each other. The browser tests (22) pass; none of them
-is slow enough to reach the limit. Needs `timestamp-query`. **Not tried on an iPhone yet.**
+is slow enough to reach the limit.
+
+Without `timestamp-query`, the time comes from when the queue reports the work done. The same test on
+a device made without the feature, against one with it, 8 s:
+
+| Vertices | Page              | With timestamps     | Without            |
+| -------: | ----------------- | ------------------- | ------------------ |
+|    2,401 | as fast as it can | 46–57 fps, 71–90 %¹ | 54–74 fps, 77–96 % |
+|    4,225 | as fast as it can | 30–34 fps, 50–56 %  | 28–35 fps, 46–54 % |
+|      625 | held to 30 fps    | 19–20 substeps      | 18 substeps        |
+|    1,089 | held to 30 fps    | 17–19 substeps      | 16–18 substeps     |
+
+¹ Simulated time over real time. The queue's answer takes a while to arrive, so it reads a little
+long: a page held to 30 fps loses up to a tenth of its speed on a heap. The demo's flag, skirt and
+drape held to 30 fps keep all 20 substeps either way. **Not tried on an iPhone yet.**
 
 ## Layers that come to rest: reciprocal self-contacts (Dec 30, 2026)
 
