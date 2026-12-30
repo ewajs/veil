@@ -114,6 +114,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let base = (SELF_CANDIDATES + 1u) * v;
   let count = candidates[base];
+  if (count == 0u) {
+    return;
+  }
   let start = vertexTriangleStart[v];
   let end = vertexTriangleStart[v + 1u];
   var sum = vec3<f32>(0.0);
@@ -125,43 +128,41 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let own = triangles[vertexTriangles[k]];
     reach = max(reach, max(distance(xv, pos[own.x].xyz), max(distance(xv, pos[own.y].xyz), distance(xv, pos[own.z].xyz))));
   }
-  // Each candidate's plane (unit normal, offset), or one no triangle reaches (0, 0, 0, 1) when it is
-  // out of reach of v's triangles: the sphere around its center through its farthest corner,
-  // against the one around v through its farthest neighbor.
-  var planes: array<vec4<f32>, SELF_CANDIDATES>;
   for (var c = 0u; c < count; c++) {
-    let cand = triangles[candidates[base + 1u + c]];
+    let ct = candidates[base + 1u + c];
+    let cand = triangles[ct];
     let xi = pos[cand.x].xyz;
     let xj = pos[cand.y].xyz;
     let xk = pos[cand.z].xyz;
+    // Out of reach of v's triangles: the sphere around the candidate's center through its farthest
+    // corner, against the one around v through its farthest neighbor.
     let center = (xi + xj + xk) / 3.0;
     let radius = max(distance(xi, center), max(distance(xj, center), distance(xk, center)));
     let m = cross(xj - xi, xk - xi);
-    let len = length(m);
-    planes[c] = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    if (distance(xv, center) <= radius + reach && len > 1e-12) {
-      let n = m / len;
-      planes[c] = vec4<f32>(n, dot(n, xi));
+    let area = length(m);
+    if (distance(xv, center) > radius + reach || !(area > 1e-12)) {
+      continue;
     }
-  }
-  for (var k = start; k < end; k++) {
-    let t = vertexTriangles[k];
-    let own = triangles[t];
-    let x0 = pos[own.x].xyz;
-    let x1 = pos[own.y].xyz;
-    let x2 = pos[own.z].xyz;
-    // This triangle's plane, for which of the candidates' edges straddle it.
-    let mo = cross(x1 - x0, x2 - x0);
-    let no = mo / max(length(mo), 1e-30);
-    let oo = dot(no, x0);
-    for (var c = 0u; c < count; c++) {
-      let plane = planes[c];
-      let d = vec3<f32>(dot(x0, plane.xyz), dot(x1, plane.xyz), dot(x2, plane.xyz)) - plane.w;
+    let n = m / area;
+    let o = dot(n, xi);
+    for (var k = start; k < end; k++) {
+      let t = vertexTriangles[k];
+      let own = triangles[t];
+      let x0 = pos[own.x].xyz;
+      let x1 = pos[own.y].xyz;
+      let x2 = pos[own.z].xyz;
+      // Two triangles only cross if each has corners on both sides of the other's plane.
+      let d = vec3<f32>(dot(x0, n), dot(x1, n), dot(x2, n)) - o;
       if (!any(d < vec3<f32>(-UNTANGLE_PLANE_TOLERANCE)) || !any(d > vec3<f32>(UNTANGLE_PLANE_TOLERANCE))) {
         continue;
       }
-      let ct = candidates[base + 1u + c];
-      let cand = triangles[ct];
+      let mo = cross(x1 - x0, x2 - x0);
+      let no = mo / max(length(mo), 1e-30);
+      let oo = dot(no, x0);
+      let dc = vec3<f32>(dot(xi, no), dot(xj, no), dot(xk, no)) - oo;
+      if (all(dc < vec3<f32>(-UNTANGLE_PLANE_TOLERANCE)) || all(dc > vec3<f32>(UNTANGLE_PLANE_TOLERANCE))) {
+        continue;
+      }
       // Steps 0–2: v as an end of this triangle's edges, against the candidate (only the two
       // edges through v). Steps 3–5: v as a corner, the candidate's edges against this triangle.
       for (var q = 0u; q < 6u; q++) {
@@ -180,7 +181,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         } else {
           a = cand[q - 3u];
           b = cand[(q - 2u) % 3u];
-          if (has(own, a) || has(own, b) || !((dot(pos[a].xyz, no) - oo) * (dot(pos[b].xyz, no) - oo) < 0.0)) {
+          if (has(own, a) || has(own, b) || !(dc[q - 3u] * dc[(q - 2u) % 3u] < 0.0)) {
             continue;
           }
           tri = own;

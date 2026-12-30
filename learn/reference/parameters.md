@@ -74,7 +74,7 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `SELF_MARGIN`           | 3 cm  | the most beyond the thickness the search looks (sets the grid's cell size)  |
 | `SELF_LOOKAHEAD`        | 1.5   | look-ahead, in multiples of how far two can close in before the next search |
 | `SELF_CANDIDATES`       | 32    | candidate triangles kept per vertex                                         |
-| `SELF_PER_CELL`         | 8     | candidates kept per grid cell before merging                                |
+| `SELF_PER_LANE`         | 8     | candidates each of 32 GPU threads keeps of its share, before merging        |
 | `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
 | `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
 | `SEAM_RINGS`            | 2     | crossings at rest this many edges apart or fewer count as a seam's, exempt  |

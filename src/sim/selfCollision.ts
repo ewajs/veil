@@ -15,9 +15,11 @@ import type { WorldLayout } from '../model/layout';
 
 /** Candidate triangles kept per vertex. */
 export const SELF_CANDIDATES = 32;
-/** Candidate triangles kept per grid cell, before a vertex's cells are merged. */
-export const SELF_PER_CELL = 8;
-/** Vertices whose candidates one GPU workgroup finds (32 threads each). */
+/** GPU threads that share the triangles around a vertex to find its candidates. */
+export const SELF_LANES = 32;
+/** Candidate triangles each of them keeps of its share, before they are merged. */
+export const SELF_PER_LANE = 8;
+/** Vertices whose candidates one GPU workgroup finds ({@link SELF_LANES} threads each). */
 export const SELF_GROUP_VERTICES = 2;
 /**
  * Substeps between candidate searches: 5 is twice per 60 Hz frame at the default substep. Fewer
@@ -38,6 +40,8 @@ export const SELF_MARGIN = 0.03;
 export const SELF_LOOKAHEAD = 1.5;
 /** Largest self-collision correction of a vertex in one substep, meters. */
 export const SELF_MAX_CORRECTION = 0.01;
+/** Numbers per sorted triangle in the GPU search's bounds (see `selfCells.wgsl`). */
+export const SELF_BOUNDS_SIZE = 8;
 /** Marks an empty slot: no key, no cell start. */
 export const SELF_NONE = 0xffffffff;
 /** A barycentric coordinate above this means the closest point is inside the triangle. */
@@ -288,13 +292,14 @@ export function findSelfCandidates(
     const key = out.sorted[2 * i];
     if (key !== SELF_NONE && (i === 0 || out.sorted[2 * (i - 1)] !== key)) out.cellStart[key] = i;
   }
-  // 4. Each vertex's nearest triangles in the 27 cells around it: at most SELF_PER_CELL from each
-  // cell, then at most SELF_CANDIDATES in all, nearest first (ties to the lower triangle), listed by
-  // triangle. The GPU scans the cells in parallel; defined this way, the set doesn't depend on order.
+  // 4. Each vertex's nearest triangles in the 27 cells around it: at most
+  // SELF_CANDIDATES, nearest first (ties to the lower triangle), listed by triangle. The GPU deals
+  // the cells' triangles out to SELF_LANES threads in turn and each keeps SELF_PER_LANE of its share,
+  // so the same is done here: it only matters where a vertex has over SELF_PER_LANE hits.
   const stride = SELF_CANDIDATES + 1;
   const seen: number[] = [];
   const hits: [number, number][] = [];
-  const cellHits: [number, number][] = [];
+  const lanes: [number, number][][] = Array.from({ length: SELF_LANES }, () => []);
   const nearer = (p: [number, number], q: [number, number]) => p[0] - q[0] || p[1] - q[1];
   out.candidates.fill(0);
   for (let v = 0; v < layout.vertexCount; v++) {
@@ -308,14 +313,16 @@ export function findSelfCandidates(
     const ck = cellOf(z, g.cellSize);
     seen.length = 0;
     hits.length = 0;
+    for (const lane of lanes) lane.length = 0;
+    let turn = 0;
     for (let di = -1; di <= 1; di++) {
       for (let dj = -1; dj <= 1; dj++) {
         for (let dk = -1; dk <= 1; dk++) {
           const h = cellHash(ci + di, cj + dj, ck + dk, mask);
           if (seen.includes(h)) continue;
           seen.push(h);
-          cellHits.length = 0;
           for (let i = out.cellStart[h]; i < g.sortedCount && out.sorted[2 * i] === h; i++) {
+            const lane = lanes[turn++ % SELF_LANES];
             const t = out.sorted[2 * i + 1];
             const [a, b, c] = [triangles[4 * t], triangles[4 * t + 1], triangles[4 * t + 2]];
             // Skip the vertex's own triangles.
@@ -337,11 +344,14 @@ export function findSelfCandidates(
               const rest = Math.hypot(rx - closest.x, ry - closest.y, rz - closest.z);
               if (rest <= thickness) continue;
             }
-            cellHits.push([d, t]);
+            lane.push([d, t]);
           }
-          hits.push(...cellHits.sort(nearer).slice(0, SELF_PER_CELL));
         }
       }
+    }
+    for (const lane of lanes) {
+      if (lane.length > SELF_PER_LANE) lane.sort(nearer).length = SELF_PER_LANE;
+      hits.push(...lane);
     }
     const kept = hits
       .sort(nearer)

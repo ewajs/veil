@@ -6,6 +6,7 @@ import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import { COLLIDER_FLOATS } from '../sim/colliders';
 import {
+  SELF_BOUNDS_SIZE,
   SELF_CANDIDATES,
   SELF_GROUP_VERTICES,
   SELF_PUSH_SLOTS,
@@ -158,7 +159,7 @@ interface Buffers {
   readonly restTangled: GPUBuffer;
   /** Per triangle: which of its edges are on the boundary. */
   readonly triangleBoundary: GPUBuffer;
-  /** The sorted (key, triangle) pairs, then each hash bucket's first index. */
+  /** The sorted (key, triangle) pairs, each hash bucket's start, each one's end, the triangles' bounds. */
   readonly grid: GPUBuffer;
   /** Per vertex: a count, then up to `SELF_CANDIDATES` triangles. */
   readonly candidates: GPUBuffer;
@@ -652,7 +653,7 @@ export class GpuWorld extends WorldCore {
       triangleBoundary: make('triangleBoundary', layout.triangleBoundary, storage),
       grid: make(
         'grid',
-        4 * (2 * layout.selfGrid.sortedCount + layout.selfGrid.hashSize),
+        4 * ((2 + SELF_BOUNDS_SIZE) * layout.selfGrid.sortedCount + 2 * layout.selfGrid.hashSize),
         GPUBufferUsage.STORAGE,
       ),
       candidates: make(
@@ -793,7 +794,7 @@ export class GpuWorld extends WorldCore {
       selfKeys: group('selfKeys', [b.pos, b.triangles, b.selfCloth, b.grid]),
       selfSort: group('selfSort', [b.grid]),
       selfSortLocal: group('selfSortLocal', [b.grid]),
-      selfCells: group('selfCells', [b.grid]),
+      selfCells: group('selfCells', [b.pos, b.vel, b.triangles, b.grid]),
       selfCandidates: group('selfCandidates', [
         b.pos,
         b.vel,

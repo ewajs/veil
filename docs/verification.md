@@ -3,6 +3,25 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Self-collision on finer meshes (Dec 30, 2026)
+
+`e2e/timing.e2e.ts`: a square hanging from its top edge in a 3 m/s wind, clock time per 60 Hz frame (10
+substeps) over 240 frames, M1 Pro, Chrome. Before (7dbea13) and after, one after the other.
+
+| Vertices | No self-collision |  Before |   After |
+| -------: | ----------------: | ------: | ------: |
+|      441 |            1.5 ms |  1.9 ms |  1.8 ms |
+|    1,681 |            1.7 ms |  3.0 ms |  2.7 ms |
+|    6,561 |            1.9 ms | 11.8 ms |  9.2 ms |
+|   25,921 |            3.4 ms | 69.5 ms | 71.0 ms |
+
+**Nothing gained at 26,000 vertices.** There the time is still in the search and in untangling.
+
+Cloth's garments, clock time per 120 Hz frame, eight variations of each scene, both measured with an
+unmerged change to untangling on top: the satin maxi in twice the usual breeze 3.5 → 2.8 ms, the
+satin shirt pulled three times 7.3 → 5.7 ms. Crossings at the end vary as much between runs as
+between versions.
+
 ## Fewer substeps when the GPU can't keep up (Dec 30, 2026)
 
 A page that draws as fast as it can while a 1.2 m cloth lands in a heap on the floor, 10 s. M1 Pro,

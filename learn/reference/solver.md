@@ -113,7 +113,7 @@ inverse mass so the center of mass stays put. Each contact is divided by the lar
 contacts any of its four vertices is in; overlap from before the substep is undone without adding
 velocity beyond 0.2 m/s. The pushes are summed atomically into `selfPush`. The search, every 5 substeps: hash the triangles by center into cells of side
 $h_\text{max} + 3\text{ cm} + 1.25R$, bitonic-sort the (bucket, triangle) pairs, mark each bucket's
-start, then keep each vertex's 32 nearest triangles (8 per cell at most) within its thickness plus
+start and end, then keep each vertex's 32 nearest triangles within its thickness plus
 0.5 cm plus 1.5 times how far the two can close in before the next search. The formulas are in
 [Self-collision](../guide/self-collision#the-precise-version).
 

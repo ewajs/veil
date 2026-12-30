@@ -21,6 +21,13 @@ fn cellOf(x: f32) -> i32 {
   return i32(floor(x / selfStep.cellSize));
 }
 
+// Where the bounds of the i-th sorted triangle start in `grid`: after the pairs and the buckets' starts
+// and ends,
+// a sphere (center, radius) and its corners' velocities (mean, spread). See selfCells.wgsl.
+fn boundsOf(i: u32) -> u32 {
+  return 2u * (selfStep.sortedCount + selfStep.hashMask + 1u) + SELF_BOUNDS_SIZE * i;
+}
+
 // The hash bucket of a grid cell. CPU twin: `cellHash`.
 fn cellHash(c: vec3<i32>) -> u32 {
   let u = bitcast<vec3<u32>>(c);
