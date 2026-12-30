@@ -189,6 +189,7 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
     const world = await createWorld({ device, substepDt?, maxFrameDt?, gravity? }); // compiles pipelines
     const cloth = world.addCloth({ positions, triangles, pinned, uvs?, material }); // meters
     const c = world.addCollider(spec); world.updateCollider(c, spec); world.removeCollider(c);
+    world.updatePins(cloth, positions); // xyz per pin, blended over the next frame's substeps
     world.step(frameDt);              // encodes and submits compute passes; clamps and substeps
     world.positions(cloth);           // { buffer, offset, vertexCount }, vec4<f32> per vertex
     world.normals(cloth);             // same layout

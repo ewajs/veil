@@ -1,7 +1,7 @@
 import type { Vec3 } from '../types';
 
 /** Size of `Params` in `common.wgsl`, bytes. */
-export const PARAMS_SIZE = 80;
+export const PARAMS_SIZE = 96;
 
 /** One substep's values for the `Params` uniform. */
 export interface ParamsValues {
@@ -33,6 +33,8 @@ export interface ParamsValues {
   readonly grabPatchCount: number;
   /** Whether this substep takes the patch's offsets (its first after `grab`). */
   readonly grabCapture: boolean;
+  /** Pins that move this frame (see `packMovingPins`). */
+  readonly pinCount: number;
 }
 
 /** `grabVertex` when nothing is grabbed. */
@@ -65,4 +67,5 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   u[17] = v.colliderCount;
   u[18] = v.grabPatchCount;
   u[19] = v.grabCapture ? 1 : 0;
+  u[20] = v.pinCount;
 }

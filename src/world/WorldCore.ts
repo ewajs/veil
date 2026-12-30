@@ -2,6 +2,7 @@ import { buildClothModel, type ClothModel } from '../model/cloth';
 import { buildGrabPatch, type GrabPatch } from '../model/grabPatch';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
 import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
+import { packMovingPins, type PinMotion } from '../sim/pins';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
 import {
   DEFAULT_BEND_ITERATIONS,
@@ -44,6 +45,15 @@ export interface ResolvedOptions {
 interface ClothEntry {
   readonly handle: ClothHandle;
   readonly model: ClothModel;
+  /** Where its pins are at both ends of the coming frame. */
+  readonly pins: PinMotion;
+}
+
+/** A cloth's pins at rest. */
+function restPins(model: ClothModel): PinMotion {
+  const at = new Float32Array(3 * model.pinned.length);
+  model.pinned.forEach((v, k) => at.set(model.restPositions.subarray(3 * v, 3 * v + 3), 3 * k));
+  return { vertices: model.pinned, from: at, to: at.slice() };
 }
 
 interface ColliderEntry {
@@ -136,7 +146,8 @@ export abstract class WorldCore {
    *   no area or a non-positive density.
    */
   addCloth(spec: ClothSpec): ClothHandle {
-    const entry: ClothEntry = { handle: { id: this.#nextId++ }, model: buildClothModel(spec) };
+    const model = buildClothModel(spec);
+    const entry: ClothEntry = { handle: { id: this.#nextId++ }, model, pins: restPins(model) };
     this.#relayout([...this.#cloths, entry]);
     return entry.handle;
   }
@@ -159,11 +170,39 @@ export abstract class WorldCore {
     this.wind = { velocity: [...wind.velocity], gustiness };
   }
 
-  /** Puts a cloth back in its rest shape, at rest (letting go of it if it was grabbed). */
+  /**
+   * Moves a cloth's pinned vertices, as when what holds it moves: a waistband on a walking body, a
+   * curtain's rings on their rail. Call it between frames: during the next `step` the pins move
+   * smoothly from where they were to here and pull the cloth along, as `updateCollider` moves a
+   * collider. They stay there until moved again.
+   *
+   * The cloth's `attachments` keep their lengths: a vertex is leashed to its pin wherever the pin is.
+   *
+   * @param positions `[x, y, z]` per pin, meters, in the order of the cloth's `pinned`.
+   * @throws If the cloth is unknown, or the positions aren't finite or don't match its pins.
+   */
+  updatePins(cloth: ClothHandle, positions: Float32Array): void {
+    const { pins } = this.#entryOf(cloth);
+    if (positions.length !== pins.to.length) {
+      throw new Error(
+        `[veil] updatePins needs x, y, z for each of the cloth's ${pins.vertices.length} pins`,
+      );
+    }
+    if (!positions.every(Number.isFinite)) throw new Error('[veil] pin positions must be finite');
+    pins.to.set(positions);
+  }
+
+  /**
+   * Puts a cloth back in its rest shape, at rest, its pins too (letting go of it if it was grabbed).
+   */
   reset(cloth: ClothHandle): void {
     const range = this.rangeOf(cloth);
     if (this.#grab?.cloth.id === cloth.id) this.release();
     this.resetRange(range);
+    const { model, pins } = this.#entryOf(cloth);
+    const rest = restPins(model);
+    pins.from.set(rest.from);
+    pins.to.set(rest.to);
   }
 
   /**
@@ -267,6 +306,15 @@ export abstract class WorldCore {
     const rest = this.layout.restState;
     this.setInverseMass(g.vertex, rest[4 * g.vertex + 3]);
     for (const v of g.patch?.vertices ?? []) this.setInverseMass(v, rest[4 * v + 3]);
+    if (!g.captured) return; // no step since the grab: nothing has moved
+    // A pin let go stays where the hand left it, until it is moved again.
+    const { pins } = this.#entryOf(g.cloth);
+    const local = g.vertex - this.rangeOf(g.cloth).vertexStart;
+    pins.vertices.forEach((v, k) => {
+      if (v !== local) return;
+      pins.from.set(g.from, 3 * k);
+      pins.to.set(g.from, 3 * k);
+    });
   }
 
   /**
@@ -279,6 +327,7 @@ export abstract class WorldCore {
     this.simulate(plan);
     this.time += plan.count * plan.dt;
     for (const c of this.#colliders) c.from = c.to;
+    for (const { pins } of this.#cloths) pins.from.set(pins.to);
     if (this.#grab) {
       this.#grab.from = this.#grab.to;
       this.#grab.captured = true;
@@ -293,6 +342,15 @@ export abstract class WorldCore {
   /** Every collider packed for the kernels (see `packColliders`), poses at both ends of the frame. */
   protected colliderData(): Float32Array<ArrayBuffer> {
     return packColliders(this.#colliders);
+  }
+
+  /** The pins that move in the coming frame, packed for the kernels (see `packMovingPins`). */
+  protected movingPins(): Float32Array<ArrayBuffer> {
+    const cloths = this.#cloths.map(({ pins }, i) => ({
+      pins,
+      vertexStart: this.layout.ranges[i].vertexStart,
+    }));
+    return packMovingPins(cloths, this.#grab?.vertex ?? null);
   }
 
   /** The grabbed vertex and where it is at the end of substep `s` of `plan`, or null. */
@@ -319,9 +377,13 @@ export abstract class WorldCore {
 
   /** The cloth's model. */
   protected modelOf(cloth: ClothHandle): ClothModel {
+    return this.#entryOf(cloth).model;
+  }
+
+  #entryOf(cloth: ClothHandle): ClothEntry {
     const entry = this.#cloths.find((e) => e.handle.id === cloth.id);
     if (!entry) throw new Error(`[veil] unknown cloth ${cloth.id}`);
-    return entry.model;
+    return entry;
   }
 
   /** Installs a new layout: new cloths start at rest, `moves` carry surviving cloths' state over. */

@@ -79,7 +79,10 @@ export interface ClothSpec {
   readonly positions: Float32Array;
   /** Triangle vertex indices `[i0, j0, k0, i1, ...]`, counter-clockwise seen from the front. */
   readonly triangles: Uint32Array;
-  /** Indices of vertices held in place (for example, where a strap rests on a hanger). */
+  /**
+   * Indices of vertices held in place (for example, where a strap rests on a hanger). Move them with
+   * `updatePins`.
+   */
   readonly pinned?: Uint32Array;
   /**
    * Texture coordinates that say which way the threads run: the warp along +v, the weft along +u

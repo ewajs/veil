@@ -60,6 +60,18 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(r.maxError).toBeLessThan(1e-2);
   });
 
+  test('skirt carried by its waist: same positions', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() =>
+      window.harness!.compare('skirt', 15, 1 / 60, { movePins: [0.15, 0.05, 0.1] }),
+    );
+    console.log('[agreement] skirt, pins moving, 0.25 s', JSON.stringify(r));
+    expect(r.cpuMoved).toBeGreaterThan(0.14);
+    // As through self-contact below: contacts branch.
+    expect(r.meanError).toBeLessThan(5e-4);
+    expect(r.maxError).toBeLessThan(1e-2);
+  });
+
   test('towel dragged by a soft patch around a corner: same positions', async ({ page }) => {
     await openHarness(page);
     const r = await page.evaluate(() =>

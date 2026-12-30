@@ -1,5 +1,6 @@
 import { GRAB_PATCH_MAX } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
+import { movePins } from '../sim/pins';
 import type { SubstepPlan } from '../sim/schedule';
 import {
   allocateSelfCandidates,
@@ -119,6 +120,7 @@ export class CpuWorld extends WorldCore {
   /** @inheritDoc */
   protected simulate(plan: SubstepPlan): void {
     const colliders = this.colliderData();
+    const pins = this.movingPins();
     const self = this.#self;
     for (let s = 0; s < plan.count; s++) {
       if (self && s % SELF_REFRESH_SUBSTEPS === 0) {
@@ -140,6 +142,7 @@ export class CpuWorld extends WorldCore {
       const { stretch, bend, vertexParams } = this.layout;
       aeroForces(this.#state, this.layout, params, this.#force);
       predict(this.#state, this.layout, this.#force, params);
+      movePins(this.#state.pos, pins, params.fraction);
       for (let c = 0; c + 1 < stretch.colorStart.length; c++) {
         solveStretch(
           this.#state,
