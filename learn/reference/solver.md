@@ -12,7 +12,8 @@ tests check that the two agree.
    making it jump.
 2. Split it into $n = \lceil \text{frameDt} / \text{substepDt} \rceil$ equal substeps of
    $h = \text{frameDt}/n$ (`planSubsteps`; default `substepDt` 1/600 s). On the GPU, when $n$
-   substeps would take over 60 % of the frame by the GPU's own clock, $n$ drops to what fits, never
+   substeps would take over 60 % of the frame by the GPU's own clock (or, on a device without
+   `timestamp-query`, by when the queue reports the work done), $n$ drops to what fits, never
    below a 60 Hz frame's 10, and the cloth moves a little slower than real time (`affordableSubsteps`): a
    slow frame would otherwise ask for more substeps and make the next one slower still. The substeps
    stay as short as ever: longer ones let the layers of a heap through each other.

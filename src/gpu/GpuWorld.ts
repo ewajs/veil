@@ -207,6 +207,8 @@ export class GpuWorld extends WorldCore {
   #gpuMs: number | null = null;
   /** GPU time of one substep, ms, once measured (see {@link SUBSTEP_MS_RISE}). */
   #substepMs: number | null = null;
+  /** When the queue last said a frame was done (see `#timeByQueue`), `performance.now()` time. */
+  #queueDoneAt = 0;
   #disposed = false;
   /** The grab patch last written to `grabPatch`, so it is uploaded once per grab. */
   #uploadedPatch: GrabPatch | null = null;
@@ -528,6 +530,7 @@ export class GpuWorld extends WorldCore {
     }
     this.#device.queue.submit([encoder.finish()]);
     if (timer && readback) this.#readTimer(timer, readback, plan.count);
+    else if (!timer) this.#timeByQueue(plan.count);
     this.#stats = {
       substeps: plan.count,
       dispatches,
@@ -536,7 +539,7 @@ export class GpuWorld extends WorldCore {
     };
   }
 
-  /** What the GPU can afford, from the substeps timed so far; no limit without timestamps. */
+  /** What the GPU can afford, from the substeps timed so far; no limit before the first. */
   protected substepLimit(frameDt: number): number {
     if (this.#substepMs === null || !(this.#substepMs > 0)) return Infinity;
     return affordableSubsteps(frameDt, this.options.substepDt, this.#substepMs);
@@ -579,8 +582,7 @@ export class GpuWorld extends WorldCore {
         const [begin, end] = new BigUint64Array(readback.getMappedRange());
         if (end >= begin) {
           this.#gpuMs = Number(end - begin) / 1e6;
-          const ms = this.#gpuMs / substeps;
-          this.#substepMs = Math.min(ms, (this.#substepMs ?? ms) * SUBSTEP_MS_RISE);
+          this.#learnSubstepMs(this.#gpuMs / substeps);
         }
         readback.unmap();
         timer.free.push(readback);
@@ -589,6 +591,32 @@ export class GpuWorld extends WorldCore {
         // Destroyed while waiting (the world was disposed): nothing to read.
       },
     );
+  }
+
+  /**
+   * Without timestamps (Safari may not offer them), times the frame just submitted by when the queue
+   * says it is done, from its submission or from the end of the frame before it, whichever is later.
+   * That also counts what the page drew in between and the time the answer takes, so it can only
+   * read long: good enough to know the GPU is behind, not to report as {@link FrameStats.gpuMs}.
+   */
+  #timeByQueue(substeps: number): void {
+    const submitted = performance.now();
+    this.#device.queue.onSubmittedWorkDone().then(
+      () => {
+        const now = performance.now();
+        const ms = now - Math.max(submitted, this.#queueDoneAt);
+        this.#queueDoneAt = now;
+        this.#learnSubstepMs(ms / substeps);
+      },
+      () => {
+        // The device was lost: nothing to time.
+      },
+    );
+  }
+
+  /** Takes in one measurement of a substep's GPU time (see {@link SUBSTEP_MS_RISE}). */
+  #learnSubstepMs(ms: number): void {
+    this.#substepMs = Math.min(ms, (this.#substepMs ?? ms) * SUBSTEP_MS_RISE);
   }
 
   #readback(cloth: ClothHandle): Readback {
