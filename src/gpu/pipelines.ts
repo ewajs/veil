@@ -13,7 +13,14 @@ import {
   SELF_SEPARATION_SPEED,
   SELF_SORT_BLOCK,
 } from '../sim/selfCollision';
-import { UNTANGLE_MIN_CURVATURE, UNTANGLE_PLANE_TOLERANCE, UNTANGLE_STEP } from '../sim/untangle';
+import {
+  UNTANGLE_AGE_UNIT,
+  UNTANGLE_HOLD,
+  UNTANGLE_MIN_CURVATURE,
+  UNTANGLE_PATIENCE,
+  UNTANGLE_PLANE_TOLERANCE,
+  UNTANGLE_STEP,
+} from '../sim/untangle';
 import { GRAB_PATCH_TIME } from '../model/grabPatch';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
@@ -286,6 +293,9 @@ function generatedHeader(): string {
     `const SELF_SEPARATION_SPEED: f32 = ${f32(SELF_SEPARATION_SPEED)};`,
     `const SELF_INTERIOR: f32 = ${f32(SELF_INTERIOR)};`,
     `const UNTANGLE_STEP: f32 = ${f32(UNTANGLE_STEP)};`,
+    `const UNTANGLE_PATIENCE = ${UNTANGLE_PATIENCE}u;`,
+    `const UNTANGLE_HOLD = ${UNTANGLE_HOLD}u;`,
+    `const UNTANGLE_AGE_UNIT = ${UNTANGLE_AGE_UNIT}u;`,
     `const UNTANGLE_MIN_CURVATURE: f32 = ${f32(UNTANGLE_MIN_CURVATURE)};`,
     `const UNTANGLE_PLANE_TOLERANCE: f32 = ${f32(UNTANGLE_PLANE_TOLERANCE)};`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,

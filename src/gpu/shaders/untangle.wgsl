@@ -1,7 +1,8 @@
 // Untangling, every substep before selfCollide: each vertex that takes part in a crossing (an end
 // of an edge through a triangle, or a corner of a triangle an edge goes through) is pushed to
-// shorten the line where the two surfaces cut each other, and marked (w = 1) so selfCollide leaves
-// it alone. Every vertex's selfDelta is written. CPU twin: `untangleDeltas` and `untangleVertex` in
+// shorten the line where the two surfaces cut each other, and marked (w > 0) so selfCollide leaves
+// it alone. A vertex stuck in a crossing for UNTANGLE_PATIENCE substeps keeps each push for
+// UNTANGLE_HOLD of them, so selfDelta carries over from the last substep. CPU twin: `untangleDeltas` and `untangleVertex` in
 // src/sim/untangle.ts, which explain the model.
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -107,11 +108,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (v >= params.vertexCount) {
     return;
   }
-  selfDelta[v] = vec4<f32>(0.0);
   // Pinned, held, or part of a crossing the rest shape is sewn with.
   if (!(pos[v].w > 0.0) || restTangled[v] != 0u) {
+    selfDelta[v] = vec4<f32>(0.0);
     return;
   }
+  // Substeps the last push still lasts, this one included, + UNTANGLE_AGE_UNIT * pushes in a row.
+  let mark = u32(selfDelta[v].w);
+  if (mark % UNTANGLE_AGE_UNIT > 1u) {
+    selfDelta[v].w -= 1.0;
+    return;
+  }
+  selfDelta[v] = vec4<f32>(0.0);
   let base = (SELF_CANDIDATES + 1u) * v;
   let count = candidates[base];
   if (count == 0u) {
@@ -209,5 +217,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let len = length(sum);
   let push = select(vec3<f32>(0.0), sum / len * UNTANGLE_STEP, len > 1e-12);
-  selfDelta[v] = vec4<f32>(push, 1.0);
+  let age = min(mark / UNTANGLE_AGE_UNIT, UNTANGLE_PATIENCE) + 1u;
+  let hold = select(1u, UNTANGLE_HOLD, age > UNTANGLE_PATIENCE);
+  selfDelta[v] = vec4<f32>(push, f32(UNTANGLE_AGE_UNIT * age + hold));
 }
