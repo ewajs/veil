@@ -137,7 +137,7 @@ panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes 
   than that, is too far gone. Meshes should start untangled; untangling is for the crossings that
   happen along the way.
 
-On an M1 Pro, self-collision adds about 1.3 ms per frame to a 1,700-vertex cloth, half of it untangling (0.6 ms without), and about 9 ms to a 6,500-vertex one (3 ms without). Untangling can be turned off with `untangle: false` in the world's options. A cloth that never folds onto
+On an M1 Pro, self-collision adds about 1 ms per frame to a 1,700-vertex cloth, half of it untangling, and about 7 ms to a 6,500-vertex one, over two thirds of it untangling. Untangling can be turned off with `untangle: false` in the world's options. A cloth that never folds onto
 itself, like a flag, can skip it with `selfCollision: false` in `addCloth`.
 
 ## The precise version
@@ -253,9 +253,9 @@ triangle's corners (`SEAM_RINGS`), marks its two ends and the triangle's three c
 
 Most vertices cross nothing, so the tests are ordered from cheap to costly: a candidate is skipped
 when its bounding sphere is farther from the vertex than the vertex's longest edge; a pair of a
-candidate and one of the vertex's triangles, when that triangle has no corner more than
-$1\,\mu\text{m}$ on each side of the candidate's plane (which skips the neighbors in the same
-smooth sheet); and an edge, when its ends don't straddle the other triangle's plane. Only what
+candidate and one of the vertex's triangles, unless each of the two has corners on both sides of the
+other's plane, give or take $1\,\mu\text{m}$ (in a smooth sheet neighbors rarely do, flat or
+curved); and an edge, when its ends don't straddle the other triangle's plane. Only what
 is left gets the full test. Where the triangulated contour bends inwards, a few vertices move the
 other way (shortening it there means moving outwards); the contour as a whole shrinks.
 
@@ -270,17 +270,18 @@ largest distance from a triangle's center to its corners at rest:
    power of two at least twice the triangle count (Teschner et al. 2003).
 2. **Sort.** The (bucket, triangle) pairs, padded to a power of two, are sorted by a bitonic sort
    (Batcher 1968): blocks of 512 in workgroup memory, then the larger strides across workgroups.
-3. **Cells.** Each pair whose bucket differs from the previous pair's marks its bucket's start.
-4. **Candidates.** Each point scans the 27 cells around it (32 GPU threads per point, one per
-   cell). A triangle at distance $d$ is a candidate if
+3. **Cells.** Each pair whose bucket differs from the previous pair's marks its bucket's start, and
+   each whose bucket differs from the next one's, its end.
+4. **Candidates.** Each point scans the triangles in the 27 cells around it, dealt out in turn to 32
+   GPU threads. A triangle at distance $d$ is a candidate if
 
    $$
    d \le \min\!\big(h_\text{max} + 3\text{ cm},\; h + 0.5\text{ cm} + 1.5\,v\,\tau\big)
    $$
 
    with $v$ the fastest of the triangle's corners relative to the point and $\tau$ the time until
-   the next search. Each cell keeps its 8 nearest and the point its 32 nearest (ties to the lower
-   triangle), listed by triangle, so the list is the same whatever the order of the scan.
+   the next search. Each thread keeps the 8 nearest of its share and the point its 32 nearest
+   (ties to the lower triangle), listed by triangle, so the list is the same on every machine.
 
 ::: details Where this lives in the code
 

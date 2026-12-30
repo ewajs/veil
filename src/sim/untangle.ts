@@ -14,7 +14,6 @@
  * two threads write one vertex).
  */
 import type { WorldLayout } from '../model/layout';
-import { SELF_CANDIDATES } from './selfCollision';
 
 /** How far a vertex involved in a crossing moves per substep to undo it, meters (0.6 m/s at 600 Hz). */
 export const UNTANGLE_STEP = 0.001;
@@ -134,8 +133,51 @@ export function untangleSign(
   return s > 0 ? 1 : s < 0 ? -1 : 0;
 }
 
-/** Scratch for {@link untangleVertex}: a plane per candidate. */
-const planes = new Float64Array(4 * SELF_CANDIDATES);
+// Scratch for `untangleVertex`, which runs for every vertex every substep: the corners of a candidate
+// and of one of the vertex's own triangles, their planes, and each one's corners' distances from the
+// other's plane.
+const cand = [0, 0, 0];
+const own = [0, 0, 0];
+const candPlane = [0, 0, 0, 0];
+const ownPlane = [0, 0, 0, 0];
+const d = [0, 0, 0];
+const dc = [0, 0, 0];
+
+/** The plane of triangle `tri` into `out` (unit normal, offset); returns twice its area, m². */
+function planeOf(pos: Float32Array, tri: readonly number[], out: number[]): number {
+  const i = 4 * tri[0];
+  const j = 4 * tri[1];
+  const k = 4 * tri[2];
+  const ax = pos[j] - pos[i];
+  const ay = pos[j + 1] - pos[i + 1];
+  const az = pos[j + 2] - pos[i + 2];
+  const bx = pos[k] - pos[i];
+  const by = pos[k + 1] - pos[i + 1];
+  const bz = pos[k + 2] - pos[i + 2];
+  const nx = ay * bz - az * by;
+  const ny = az * bx - ax * bz;
+  const nz = ax * by - ay * bx;
+  const area = Math.hypot(nx, ny, nz);
+  const len = Math.max(area, 1e-30);
+  out[0] = nx / len;
+  out[1] = ny / len;
+  out[2] = nz / len;
+  out[3] = out[0] * pos[i] + out[1] * pos[i + 1] + out[2] * pos[i + 2];
+  return area;
+}
+
+/** Signed distances of a triangle's corners from a plane, into `out`. */
+function distancesTo(
+  pos: Float32Array,
+  tri: readonly number[],
+  plane: readonly number[],
+  out: number[],
+): void {
+  for (let e = 0; e < 3; e++) {
+    const u = 4 * tri[e];
+    out[e] = pos[u] * plane[0] + pos[u + 1] * plane[1] + pos[u + 2] * plane[2] - plane[3];
+  }
+}
 
 /**
  * Vertex `v`'s untangling push for this substep into `out` (`[x, y, z]`, meters), and how many
@@ -146,8 +188,8 @@ const planes = new Float64Array(4 * SELF_CANDIDATES);
  * triangles (see `findSelfCandidates`).
  *
  * A candidate is skipped when it is out of reach of `v`'s triangles (bounding spheres), and a pair of
- * a candidate and one of `v`'s own triangles is tested only if the own triangle has corners on both
- * sides of the candidate's plane (by more than {@link UNTANGLE_PLANE_TOLERANCE}): otherwise no edge
+ * a candidate and one of `v`'s own triangles is tested only if each has corners on both sides of the
+ * other's plane (the own triangle by more than {@link UNTANGLE_PLANE_TOLERANCE}): otherwise no edge
  * of either pierces the other, or only within rounding. An
  * inner edge belongs to two triangles and is met from both: each counts half.
  */
@@ -174,10 +216,7 @@ export function untangleVertex(
   };
   const start = vertexTriangleStart[v];
   const end = vertexTriangleStart[v + 1];
-  const cand = [0, 0, 0];
-  const own = [0, 0, 0];
-  const d = [0, 0, 0];
-  // Allocation-free from here on: this runs for every vertex every substep.
+  if (count === 0) return 0;
   const vx = pos[4 * v];
   const vy = pos[4 * v + 1];
   const vz = pos[4 * v + 2];
@@ -189,14 +228,14 @@ export function untangleVertex(
       reach = Math.max(reach, Math.hypot(pos[u] - vx, pos[u + 1] - vy, pos[u + 2] - vz));
     }
   }
-  // Each candidate's plane (unit normal, offset), or one no triangle reaches (0, 0, 0, 1) when it is
-  // out of reach of v's triangles: the sphere around its center through its farthest corner,
-  // against the one around v through its farthest neighbor.
   for (let c = 0; c < count; c++) {
     const ct = candidates[stride * v + 1 + c];
-    const i = 4 * triangles[4 * ct];
-    const j = 4 * triangles[4 * ct + 1];
-    const l = 4 * triangles[4 * ct + 2];
+    for (let e = 0; e < 3; e++) cand[e] = triangles[4 * ct + e];
+    // Out of reach of v's triangles: the sphere around the candidate's center through its farthest
+    // corner, against the one around v through its farthest neighbor.
+    const i = 4 * cand[0];
+    const j = 4 * cand[1];
+    const l = 4 * cand[2];
     const cx = (pos[i] + pos[j] + pos[l]) / 3;
     const cy = (pos[i + 1] + pos[j + 1] + pos[l + 1]) / 3;
     const cz = (pos[i + 2] + pos[j + 2] + pos[l + 2]) / 3;
@@ -205,65 +244,19 @@ export function untangleVertex(
       Math.hypot(pos[j] - cx, pos[j + 1] - cy, pos[j + 2] - cz),
       Math.hypot(pos[l] - cx, pos[l + 1] - cy, pos[l + 2] - cz),
     );
-    const ax = pos[j] - pos[i];
-    const ay = pos[j + 1] - pos[i + 1];
-    const az = pos[j + 2] - pos[i + 2];
-    const bx = pos[l] - pos[i];
-    const by = pos[l + 1] - pos[i + 1];
-    const bz = pos[l + 2] - pos[i + 2];
-    const mx = ay * bz - az * by;
-    const my = az * bx - ax * bz;
-    const mz = ax * by - ay * bx;
-    const len = Math.hypot(mx, my, mz);
-    const p = 4 * c;
-    planes[p] = planes[p + 1] = planes[p + 2] = 0;
-    planes[p + 3] = 1;
-    if (Math.hypot(vx - cx, vy - cy, vz - cz) <= radius + reach && len > 1e-12) {
-      planes[p] = mx / len;
-      planes[p + 1] = my / len;
-      planes[p + 2] = mz / len;
-      planes[p + 3] = planes[p] * pos[i] + planes[p + 1] * pos[i + 1] + planes[p + 2] * pos[i + 2];
-    }
-  }
-  for (let k = start; k < end; k++) {
-    const t = vertexTriangles[k];
-    for (let e = 0; e < 3; e++) own[e] = triangles[4 * t + e];
-    const o0 = 4 * own[0];
-    const o1 = 4 * own[1];
-    const o2 = 4 * own[2];
-    // This triangle's plane, for which of the candidates' edges straddle it.
-    const ax = pos[o1] - pos[o0];
-    const ay = pos[o1 + 1] - pos[o0 + 1];
-    const az = pos[o1 + 2] - pos[o0 + 2];
-    const bx = pos[o2] - pos[o0];
-    const by = pos[o2 + 1] - pos[o0 + 1];
-    const bz = pos[o2 + 2] - pos[o0 + 2];
-    let nx = ay * bz - az * by;
-    let ny = az * bx - ax * bz;
-    let nz = ax * by - ay * bx;
-    const lo = Math.max(Math.hypot(nx, ny, nz), 1e-30);
-    nx /= lo;
-    ny /= lo;
-    nz /= lo;
-    const oo = nx * pos[o0] + ny * pos[o0 + 1] + nz * pos[o0 + 2];
-    for (let c = 0; c < count; c++) {
-      const p = 4 * c;
-      let below = false;
-      let above = false;
-      for (let e = 0; e < 3; e++) {
-        const u = 4 * own[e];
-        const x =
-          pos[u] * planes[p] +
-          pos[u + 1] * planes[p + 1] +
-          pos[u + 2] * planes[p + 2] -
-          planes[p + 3];
-        d[e] = x;
-        if (x < -UNTANGLE_PLANE_TOLERANCE) below = true;
-        if (x > UNTANGLE_PLANE_TOLERANCE) above = true;
-      }
-      if (!below || !above) continue;
-      const ct = candidates[stride * v + 1 + c];
-      for (let e = 0; e < 3; e++) cand[e] = triangles[4 * ct + e];
+    if (Math.hypot(vx - cx, vy - cy, vz - cz) > radius + reach) continue;
+    if (!(planeOf(pos, cand, candPlane) > 1e-12)) continue;
+    for (let k = start; k < end; k++) {
+      const t = vertexTriangles[k];
+      for (let e = 0; e < 3; e++) own[e] = triangles[4 * t + e];
+      // Two triangles only cross if each has corners on both sides of the other's plane.
+      distancesTo(pos, own, candPlane, d);
+      if (Math.min(d[0], d[1], d[2]) >= -UNTANGLE_PLANE_TOLERANCE) continue;
+      if (Math.max(d[0], d[1], d[2]) <= UNTANGLE_PLANE_TOLERANCE) continue;
+      planeOf(pos, own, ownPlane);
+      distancesTo(pos, cand, ownPlane, dc);
+      if (Math.max(dc[0], dc[1], dc[2]) < -UNTANGLE_PLANE_TOLERANCE) continue;
+      if (Math.min(dc[0], dc[1], dc[2]) > UNTANGLE_PLANE_TOLERANCE) continue;
       // Steps 0–2: v as an end of this triangle's edges, against the candidate (only the two
       // edges through v). Steps 3–5: v as a corner, the candidate's edges against this triangle.
       for (let q = 0; q < 6; q++) {
@@ -276,13 +269,8 @@ export function untangleVertex(
         if (a === tri[0] || a === tri[1] || a === tri[2]) continue;
         if (b === tri[0] || b === tri[1] || b === tri[2]) continue;
         // The edge must straddle the other triangle's plane.
-        if (q < 3) {
-          if (!(d[e] * d[(e + 1) % 3] < 0)) continue;
-        } else {
-          const da = nx * pos[4 * a] + ny * pos[4 * a + 1] + nz * pos[4 * a + 2] - oo;
-          const db = nx * pos[4 * b] + ny * pos[4 * b + 1] + nz * pos[4 * b + 2] - oo;
-          if (!(da * db < 0)) continue;
-        }
+        const side = q < 3 ? d : dc;
+        if (!(side[e] * side[(e + 1) % 3] < 0)) continue;
         const hit = pierce(pos, a, b, tri[0], tri[1], tri[2]);
         if (!hit) continue;
         // A crossing with a vertex of one the rest shape is sewn with: leave it to the sewn shape.

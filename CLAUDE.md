@@ -114,8 +114,9 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   between cloths for free (one buffer pool). Every 5 substeps a search hashes triangles by center
   (Teschner et al. 2003), bitonic-sorts the (bucket, triangle) pairs (no atomics) and keeps each
   vertex's 32 nearest triangles within thickness + 5 mm + 1.5 × how far the two close in before the
-  next search (relative speed, capped at 3 cm); 32 GPU threads per vertex scan its 27 cells (one
-  thread per vertex was latency-bound: 4.3 → 3.0 ms on the 1.4k-vertex skirt). Every substep a
+  next search (relative speed, capped at 3 cm); 32 GPU threads per vertex share out the
+  triangles of its 27 cells (one thread per vertex was latency-bound: 4.3 → 3.0 ms on the
+  1.4k-vertex skirt), and reject most by bounds that `selfCells` stores in sorted order. Every substep a
   `selfCollide` pass pushes each vertex to the side it was on at the substep's start and the
   triangle's corners the other way, with friction; `collide` applies the sums before leash and
   colliders. **Contacts must be reciprocal** (Dec 2026): pushing only the vertex fed motion in
@@ -125,8 +126,9 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   buzz. Floor heaps still stir (~60 mm/s, from 110–180): their tight folds keep crossing and
   untangling; softer or velocity-free untangling makes it worse. Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
-  under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead: 37 ms at 26k vertices);
-  milestone 6.
+  under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead): 2.7 ms per 60 Hz
+  frame at 1.7k vertices, 9 at 6.6k, 71 at 26k (clock, M1 Pro); untangling is over half of it at
+  6.6k, then the search.
 - **Untangling** (Dec 13, 2026; Volino & Magnenat-Thalmann 2006, intersection contour
   minimization, simplified): side memory holds crossed layers crossed forever (a yanked fold, a
   tight fold that snapped through, a sleeve that sank into the body). Every substep before

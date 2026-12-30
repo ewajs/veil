@@ -43,7 +43,7 @@ is copied across on the GPU, so they carry on moving.
 | `restState`           | `array<vec4<f32>>` | vertex     | rest position (pairs touching at rest are skipped)                     |
 | `selfCloth`           | `array<u32>`       | vertex     | its cloth + 1 if it self-collides, else 0                              |
 | `triangleBoundary`    | `array<u32>`       | triangle   | which of its edges are on the boundary (3 bits)                        |
-| `grid`                | `array<u32>`       | —          | sorted (bucket, triangle) pairs, then each bucket's first index        |
+| `grid`                | `array<u32>`       | —          | sorted (bucket, triangle) pairs, buckets' starts and ends, bounds      |
 | `candidates`          | `array<u32>`       | vertex×33  | candidate count, then up to 32 triangles                               |
 | `selfDelta`           | `array<vec4<f32>>` | vertex     | this substep's untangling move; `w` 1 if part of a crossing            |
 | `selfPush`            | `array<i32>`       | vertex×9   | its contacts' pushes, summed atomically (see below)                    |
@@ -86,8 +86,8 @@ for each substep:
     selfSortLocal   one workgroup per 512     bitonic sort inside blocks of 512 pairs
     selfSort        one thread per pair       a bitonic step across blocks (and selfSortLocal
                                               to finish each run size)
-    selfCells       one thread per pair       where each bucket starts
-    selfCandidates  32 threads per vertex     one per cell of 27; nearest 8 each, 32 in all
+    selfCells       one thread per pair       where each bucket starts and ends, triangle bounds
+    selfCandidates  32 threads per vertex     share the 27 cells' triangles; nearest 32
   aero         one thread per triangle      relative wind, drag and lift → force
   predict      one thread per vertex        save prev; v += h·(g + w·Σforce/3); x += h·v
   movePins     one thread per moving pin    x = its place at this fraction of the frame (if any moves)
@@ -119,12 +119,17 @@ per frame a clock measures over many frames: on an M1 Pro, 2.2 against 1.6 ms at
 
 The self-collision search needs no atomics. Buckets aren't filled as lists (that would need
 atomic counters); the pairs are sorted so each bucket's triangles sit together, and `selfCells`
-writes each bucket's first index. It never clears the table: a reader trusts a start only if the
-pair there has that bucket and the pair before it doesn't, so a stale entry from an earlier search
-is simply ignored. `selfCandidates` gives each vertex 32 threads, one per neighboring cell, which
-keep their nearest hits in workgroup memory for one of them to merge: a single thread scanning all
-27 cells waited on memory so long that the search took a millisecond for 1,400 vertices; split, it
-takes a fraction of that.
+writes where each bucket starts and ends. It never clears the table: a reader trusts a start only if
+the pair there has that bucket and the pair before it doesn't, so a stale entry from an earlier
+search is simply ignored.
+
+`selfCandidates` gives each vertex 32 threads, because a single one scanning all 27 cells waits on
+memory most of the time. They share the cells' triangles out in turn, like dealing cards: around a
+sheet most cells are empty and a few are full, so with a cell each most threads would wait for a
+few. On a fine mesh a vertex has hundreds of triangles around it and most are out of reach, so
+`selfCells` also stores each sorted triangle's bounds (a sphere around it and one around its corners'
+velocities) next to each other in memory, and only triangles whose bounds are within reach have
+their corners read.
 
 ## Rendering without a CPU round trip
 
