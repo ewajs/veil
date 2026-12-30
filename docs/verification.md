@@ -3,6 +3,34 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Layers that come to rest: reciprocal self-contacts (Dec 30, 2026)
+
+Reported from an iPhone 15 Pro (Safari and Chrome): once cloth lands on the floor it never stops
+jiggling. Each self-contact pushed its vertex but nothing pushed the triangle back, so contacts kept
+feeding motion in. Before (e75bf2e) and after, on the GPU, M1 Pro, Chrome, 60 Hz frames (120 Hz for
+the maxi), read back every frame; mean speed of the vertices along their path over the last second.
+Two runs of each gave the same numbers.
+
+| Scene                                              |           Before |           After |
+| -------------------------------------------------- | ---------------: | --------------: |
+| Cloth's satin maxi on the dress form, after 4 s    |          43 mm/s |         20 mm/s |
+| the same, after 8 s                                |          34 mm/s |        5.0 mm/s |
+| the same, after 14 s                               |          44 mm/s |        1.5 mm/s |
+| a sheet lying on another on the floor, after 4 s   |           0 mm/s |       0.15 mm/s |
+| a 60 cm square in a heap on the floor, after 10 s  | 112 and 27 mm/s¹ | 60 and 43 mm/s¹ |
+| GPU time per frame, maxi (5 substeps)              |       3.5–3.9 ms |      3.6–4.0 ms |
+| GPU time per frame, heap (10 substeps), after 10 s |       6.1–9.9 ms |      6.8–7.2 ms |
+
+¹ Two starting shapes. **A heap still doesn't come to rest.** What drives it, on the CPU: two or three
+crossings between an edge and a triangle one mesh edge away, where a crease is tighter than the
+triangles, that untangling pushes on every substep and can't undo. Motion fades with the distance to
+them.
+
+A dropped sheet now gives more on impact: at 1.3 m/s the layers come within 1.45 mm of each other
+(3 mm of thickness) before they part, against about 2.5 mm before. Nothing crosses.
+
+Contacts now use `atomicAdd` and `atomicMax` on the GPU. **Not tried on an iPhone yet.**
+
 ## Decision gate, with self-collision (Dec 14, 2026)
 
 Measured by the Cloth session on its `veil-gate` branch (21a53be): Veil c21f22c inside Cloth, next
