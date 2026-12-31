@@ -2,7 +2,8 @@
 // of an edge through a triangle, or a corner of a triangle an edge goes through) is pushed to
 // shorten the line where the two surfaces cut each other, and marked (w > 0) so selfCollide leaves
 // it alone. A vertex stuck in a crossing for UNTANGLE_PATIENCE substeps keeps each push for
-// UNTANGLE_HOLD of them, so selfDelta carries over from the last substep. CPU twin: `untangleDeltas` and `untangleVertex` in
+// UNTANGLE_HOLD of them, so selfDelta carries over from the last substep. A pressed vertex (w < 0, set
+// by collide.wgsl) is left alone. CPU twin: `untangleDeltas` and `untangleVertex` in
 // src/sim/untangle.ts, which explain the model.
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -106,6 +107,10 @@ fn untangleSign(a: u32, b: u32, hit: Piercing) -> f32 {
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let v = id.x;
   if (v >= params.vertexCount) {
+    return;
+  }
+  if (selfDelta[v].w < 0.0) {
+    selfDelta[v] = vec4<f32>(0.0, 0.0, 0.0, selfDelta[v].w);
     return;
   }
   // Pinned, held, or part of a crossing the rest shape is sewn with.

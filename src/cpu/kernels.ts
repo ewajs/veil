@@ -6,12 +6,13 @@
 import { NO_ANCHOR } from '../model/attachments';
 import type { MergedConstraints, WorldLayout } from '../model/layout';
 import { collideVertex } from '../sim/colliders';
-import { applySelfPush } from '../sim/selfCollision';
+import { applySelfPush, SELF_PUSH_SLOTS } from '../sim/selfCollision';
+import { pressVertex } from '../sim/untangle';
 import { dihedralAngle } from '../sim/bend';
 import { stretchConstraint, StretchKind } from '../sim/stretch';
 import { windAt } from '../sim/wind';
 import { AIR_DENSITY, type Vec3 } from '../types';
-import { GRAB_PATCH_TIME } from '../model/grabPatch';
+import { GRAB_PATCH_TIME, HELD_SHARE } from '../model/grabPatch';
 import type { SubstepGrab } from '../world/WorldCore';
 
 /** The simulation state of every vertex of a world, four floats per vertex. */
@@ -380,6 +381,7 @@ export function solveBend(
  * 1. Long-range attachment: if the vertex is farther from its anchor (its nearest pinned vertex)
  *    than their distance along the fabric at rest, pull it straight back to that distance.
  * 2. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
+ * 3. With self-collision, whether it is pressed, and so doesn't untangle (see `pressVertex`).
  *
  * Each vertex writes only itself, so no coloring is needed. Last in the substep, so nothing undoes
  * the collisions.
@@ -391,11 +393,16 @@ export function constrainVertices(
   self: { readonly delta: Float32Array; readonly push: Int32Array } | null = null,
 ): void {
   const { pos, prev } = state;
-  const { vertexParams, vertexAnchor } = layout;
+  const { vertexParams, vertexAnchor, restState } = layout;
   const n = pos.length / 4;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
-    if (pos[o + 3] <= 0) continue;
+    // Held by a grab: heavier than at rest, or not free to move at all.
+    const held = pos[o + 3] < HELD_SHARE * restState[o + 3];
+    if (pos[o + 3] <= 0) {
+      if (self && held) pressVertex(self.delta, i, held, false, 0);
+      continue;
+    }
     if (self) {
       pos[o] += self.delta[o];
       pos[o + 1] += self.delta[o + 1];
@@ -412,25 +419,28 @@ export function constrainVertices(
       const max = vertexParams[o + 3];
       if (d > max) {
         // A vertex a soft grab holds (made heavier, see `grab`) gives way in proportion.
-        const share = Math.min(1, pos[o + 3] / layout.restState[o + 3]);
+        const share = Math.min(1, pos[o + 3] / restState[o + 3]);
         const k = max / d;
         pos[o] += (pos[a] + dx * k - pos[o]) * share;
         pos[o + 1] += (pos[a + 1] + dy * k - pos[o + 1]) * share;
         pos[o + 2] += (pos[a + 2] + dz * k - pos[o + 2]) * share;
       }
     }
-    if (p.colliderCount > 0) {
-      collideVertex(
-        pos,
-        prev,
-        o,
-        p.colliders,
-        p.colliderCount,
-        vertexParams[o + 1],
-        vertexParams[o + 2],
-        p.fraction0,
-        p.fraction,
-      );
+    const lies = collideVertex(
+      pos,
+      prev,
+      o,
+      p.colliders,
+      p.colliderCount,
+      vertexParams[o + 1],
+      vertexParams[o + 2],
+      p.fraction0,
+      p.fraction,
+    );
+    if (self) {
+      const passed = SELF_PUSH_SLOTS * i + 9;
+      pressVertex(self.delta, i, held, lies, self.push[passed]);
+      self.push[passed] = 0;
     }
   }
 }

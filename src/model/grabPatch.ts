@@ -14,6 +14,9 @@ export const GRAB_PATCH_MAX = 256;
  */
 export const GRAB_PATCH_TIME = 0.0005;
 
+/** A vertex with less than this share of its inverse mass at rest is held by a grab. */
+export const HELD_SHARE = 0.999;
+
 /** The vertices of a grab patch and how firmly each is held. */
 export interface GrabPatch {
   /** Vertex indices (local to the cloth when built, world indices once placed in a world). */

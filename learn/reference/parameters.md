@@ -79,6 +79,9 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
 | `UNTANGLE_PATIENCE`     | 20    | substeps in a row in a crossing after which a vertex counts as stuck        |
 | `UNTANGLE_HOLD`         | 10    | substeps a stuck vertex keeps each push for, contacts off                   |
+| `UNTANGLE_PRESSED`      | 300   | substeps a vertex that lay on the floor counts as pressed: no untangling    |
+| `UNTANGLE_HELD`         | 120.5 | the same for a vertex held by a grab, unless it was pressed when taken      |
+| `UNTANGLE_PRESSED_HOP`  | 30    | what being pressed loses from one layer (or edge) to the next, substeps     |
 | `SEAM_RINGS`            | 2     | crossings at rest this many edges apart or fewer count as a seam's, exempt  |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine

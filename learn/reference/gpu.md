@@ -45,16 +45,16 @@ is copied across on the GPU, so they carry on moving.
 | `triangleBoundary`    | `array<u32>`       | triangle   | which of its edges are on the boundary (3 bits)                        |
 | `grid`                | `array<u32>`       | —          | sorted (bucket, triangle) pairs, buckets' starts and ends, bounds      |
 | `candidates`          | `array<u32>`       | vertex×33  | candidate count, then up to 32 triangles                               |
-| `selfDelta`           | `array<vec4<f32>>` | vertex     | this substep's untangling move; `w` > 0 while untangling (how long)    |
-| `selfPush`            | `array<i32>`       | vertex×9   | its contacts' pushes, summed atomically (see below)                    |
+| `selfDelta`           | `array<vec4<f32>>` | vertex     | untangling move; `w` > 0: untangling (how long), < 0: pressed (−p)     |
+| `selfPush`            | `array<i32>`       | vertex×10  | its contacts' pushes, summed atomically (see below)                    |
 | `pins`                | `array<Pin>`, 32 B | moving pin | its vertex, its place at both frame ends (only the pins that move)     |
 | `selfSteps`           | uniform `SelfStep` | pass       | cell size, reach, hash mask, sort length; look-ahead time or sort step |
 
 The vertex → triangle lists let a vertex _gather_ from its triangles (wind forces, normals) instead of each triangle _scattering_ into its vertices, which would need atomic writes.
 The one exception is `selfPush`: a self-contact pushes its vertex and, the other way, the corners of
-the triangle, so many threads push one vertex. Each vertex has nine integers: the push (three, in
+the triangle, so many threads push one vertex. Each vertex has ten integers: the push (three, in
 units of 2⁻²⁸ m), the part of it that adds no velocity (three), how many contacts it is in, how many
-share its pushes, and the largest single push. `selfCollide` adds to them with `atomicAdd` and
+share its pushes, the largest single push, and how pressed the layers around it are. `selfCollide` adds to them with `atomicAdd` and
 `atomicMax`; whole numbers make the total independent of the order. `collide` binds the same buffer
 as plain integers, applies the sums and clears them. No shader uses `atomicCompareExchangeWeak`,
 which WebKit's Metal backend miscompiles (it kept NeDO off iPhones in the Cloth demo).
@@ -93,9 +93,9 @@ for each substep:
   movePins     one thread per moving pin    x = its place at this fraction of the frame (if any moves)
   stretch      one dispatch per color       warp, weft, shear (one thread per triangle)
   bend         one dispatch per color       dihedral angle (one thread per inner edge), ×bendIterations
-  untangle     one thread per vertex        a vertex of a crossing: 1 mm to shorten it → selfDelta, marked
+  untangle     one thread per vertex        a vertex of a crossing: 1 mm to shorten it → selfDelta, marked; pressed ones rest
   selfCollide  one thread per vertex        push it and its candidate triangles apart → selfPush
-  collide      one thread per vertex        + selfDelta, selfPush; leash to the nearest pin; colliders, friction
+  collide      one thread per vertex        + selfDelta, selfPush; leash to the nearest pin; colliders, friction; pressed?
   velocities   one thread per vertex        v = (x − prev) / (h·(1 + damping·h))
 output         one thread per vertex        packed positions, area-weighted normals
 ```

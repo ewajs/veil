@@ -46,6 +46,11 @@ fn add(i: u32, push: vec3<f32>, still: vec3<f32>, full: f32) {
   atomicMax(&selfPush[o + 8u], i32(full * SELF_PUSH_UNITS));
 }
 
+// How pressed vertex i is (see UNTANGLE_PRESSED in src/sim/untangle.ts).
+fn pressedOf(i: u32) -> i32 {
+  return i32(-selfDelta[i].w);
+}
+
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let v = id.x;
@@ -66,6 +71,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var k = 0u; k < count; k++) {
     let t = candidates[base + 1u + k];
     let tri = triangles[t];
+    // Close layers pass on that they are pressed, touching or not.
+    let passed = max(max(pressedOf(v), pressedOf(tri.x)), max(pressedOf(tri.y), pressedOf(tri.z))) -
+      UNTANGLE_PRESSED_HOP;
+    if (passed > 0) {
+      atomicMax(&selfPush[SELF_PUSH_SLOTS * v + 9u], passed);
+      atomicMax(&selfPush[SELF_PUSH_SLOTS * tri.x + 9u], passed);
+      atomicMax(&selfPush[SELF_PUSH_SLOTS * tri.y + 9u], passed);
+      atomicMax(&selfPush[SELF_PUSH_SLOTS * tri.z + 9u], passed);
+    }
     let a = pos[tri.x];
     let b = pos[tri.y];
     let c = pos[tri.z];

@@ -3,6 +3,7 @@
  * and the contact math of one vertex against one collider. See the guide's "Collisions" chapter.
  */
 import { DEFAULT_COLLIDER_FRICTION, MAX_COLLIDERS, type ColliderSpec, type Vec3 } from '../types';
+import { UNTANGLE_PRESSED_UP } from './untangle';
 
 /** Kind codes in the packed layout. */
 export enum ColliderKind {
@@ -208,6 +209,7 @@ function surface(
  *
  * @param f0 Fraction of the frame at the start of the substep.
  * @param f Fraction of the frame at its end.
+ * @returns Whether the vertex lies on a plane that faces up (see `UNTANGLE_PRESSED`).
  */
 export function collideVertex(
   pos: Float32Array,
@@ -219,12 +221,15 @@ export function collideVertex(
   friction: number,
   f0: number,
   f: number,
-): void {
+): boolean {
+  let lies = false;
   for (let c = 0; c < count; c++) {
     const base = COLLIDER_FLOATS * c;
-    surface(colliders, colliders[base], base, pos[o], pos[o + 1], pos[o + 2], f0, f);
+    const kind: ColliderKind = colliders[base];
+    surface(colliders, kind, base, pos[o], pos[o + 1], pos[o + 2], f0, f);
     const push = thickness - contact.d;
     if (!(push > 0)) continue;
+    lies ||= kind === ColliderKind.Plane && contact.ny > UNTANGLE_PRESSED_UP;
     pos[o] += contact.nx * push;
     pos[o + 1] += contact.ny * push;
     pos[o + 2] += contact.nz * push;
@@ -244,4 +249,5 @@ export function collideVertex(
     pos[o + 1] -= ty * k;
     pos[o + 2] -= tz * k;
   }
+  return lies;
 }

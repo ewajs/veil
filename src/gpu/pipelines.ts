@@ -15,13 +15,17 @@ import {
 } from '../sim/selfCollision';
 import {
   UNTANGLE_AGE_UNIT,
+  UNTANGLE_HELD,
   UNTANGLE_HOLD,
   UNTANGLE_MIN_CURVATURE,
   UNTANGLE_PATIENCE,
   UNTANGLE_PLANE_TOLERANCE,
+  UNTANGLE_PRESSED,
+  UNTANGLE_PRESSED_HOP,
+  UNTANGLE_PRESSED_UP,
   UNTANGLE_STEP,
 } from '../sim/untangle';
-import { GRAB_PATCH_TIME } from '../model/grabPatch';
+import { GRAB_PATCH_TIME, HELD_SHARE } from '../model/grabPatch';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
 import aero from './shaders/aero.wgsl?raw';
@@ -143,7 +147,7 @@ export const KERNELS = {
       'read-only-storage',
       'read-only-storage',
       'uniform',
-      'read-only-storage',
+      'storage',
       'read-only-storage',
       'storage',
     ],
@@ -296,6 +300,11 @@ function generatedHeader(): string {
     `const UNTANGLE_PATIENCE = ${UNTANGLE_PATIENCE}u;`,
     `const UNTANGLE_HOLD = ${UNTANGLE_HOLD}u;`,
     `const UNTANGLE_AGE_UNIT = ${UNTANGLE_AGE_UNIT}u;`,
+    `const UNTANGLE_PRESSED: i32 = ${UNTANGLE_PRESSED};`,
+    `const UNTANGLE_HELD: f32 = ${f32(UNTANGLE_HELD)};`,
+    `const UNTANGLE_PRESSED_HOP: i32 = ${UNTANGLE_PRESSED_HOP};`,
+    `const UNTANGLE_PRESSED_UP: f32 = ${f32(UNTANGLE_PRESSED_UP)};`,
+    `const HELD_SHARE: f32 = ${f32(HELD_SHARE)};`,
     `const UNTANGLE_MIN_CURVATURE: f32 = ${f32(UNTANGLE_MIN_CURVATURE)};`,
     `const UNTANGLE_PLANE_TOLERANCE: f32 = ${f32(UNTANGLE_PLANE_TOLERANCE)};`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,
