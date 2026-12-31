@@ -125,8 +125,7 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   forever (Cloth's satin maxi on the form: 15.8 → 3.9 mm/s after 8 s, CPU). One scale per contact, 1 / the largest
   contact count of its four vertices, keeps action equal to reaction; averaging per vertex doesn't
   (stayed at 11). Overlap from before the substep adds no velocity past 0.2 m/s, or stacked layers
-  buzz. Floor heaps still stir a little (12 mm/s mean, half at 5 or less; was 56 before stuck vertices kept
-  their pushes, below); softer or velocity-free untangling makes it worse. Past a hem
+  buzz. Past a hem
   edge the triangle counts as reaching on by the thickness (that alone took a skirt from 34 to
   under 15 crossing edges). Cost grows on fine meshes (3 cm look-ahead): 2.7 ms per 60 Hz
   frame at 1.7k vertices, 9 at 6.6k, 71 at 26k (clock, M1 Pro); untangling is over half of it at
@@ -148,6 +147,17 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   and body at a neckline) are exempt (`restTangled`, found at load): pushing them only fought the
   stretch constraints, every substep (the gate's hoodie: GPU 5 → 14 ms, edges stretched 3×).
   Farther ones are mesh flaws (a collar through panels) and get undone.
+  **It rests where cloth is pressed** (Dec 31, 2026; `pressVertex`): lying on a plane that faces up, or
+  within ~3 layers of a grab, passed on between candidate pairs with a loss per hop. There its
+  additive pushes were a motor (a 1.2 m cloth dropped in a heap shook for seconds; with untangling off
+  it is still within 1 s), and nothing gentler was both calm and good at garments: slower, speed-capped,
+  velocity-free or damped pushes, giving up after a while, edge–edge contacts, damping the approach.
+  Tangles that straddle the edge of a resting region can't close and are pushed forever, so a grab that
+  takes cloth already pressed (out of a heap) doesn't press what's around it. (When it did, lifted
+  cloths kept quivering at ~60 mm/s; resting everywhere, or nowhere, is calm.)
+  The price: a heap keeps thousands of crossing pairs until it is lifted. Contacts alone let a heap
+  cross itself (creases tighter than a triangle first, then along them), so test drops with a cloth
+  of 2,000+ vertices, not only small heaps.
 - **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
   frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
   the pin.

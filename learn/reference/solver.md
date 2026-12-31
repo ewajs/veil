@@ -23,18 +23,18 @@ tests check that the two agree.
 
 ## A substep
 
-| #   | Kernel              | Threads              | Does                                                                                          |
-| --- | ------------------- | -------------------- | --------------------------------------------------------------------------------------------- |
-| 1   | `aero`              | one per triangle     | air force on the triangle, scaled by `innerWind` from behind (see [Wind](../guide/wind))      |
-| 2   | `predict`           | one per vertex       | save `prev`; gather air forces; integrate; move                                               |
-| 3   | `stretch` per color | one per triangle     | warp, weft and shear constraints, in that order                                               |
-| 4   | `bend` per color    | one per inner edge   | dihedral angle constraint (`bendIterations` times)                                            |
-| 5   | `untangle`          | one per vertex       | a vertex of a crossing (edge through triangle): push to shorten the contour, mark it          |
-| 6   | `selfCollide`       | one per vertex       | unmarked vertices: push it and its candidate triangles apart                                  |
-| 7   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding)) |
-| 8   | `collide`           | one per vertex       | self-collision pushes, long-range attachment (held vertices give way in proportion),          |
-|     |                     |                      | then colliders with friction                                                                  |
-| 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                  |
+| #   | Kernel              | Threads              | Does                                                                                                  |
+| --- | ------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1   | `aero`              | one per triangle     | air force on the triangle, scaled by `innerWind` from behind (see [Wind](../guide/wind))              |
+| 2   | `predict`           | one per vertex       | save `prev`; gather air forces; integrate; move                                                       |
+| 3   | `stretch` per color | one per triangle     | warp, weft and shear constraints, in that order                                                       |
+| 4   | `bend` per color    | one per inner edge   | dihedral angle constraint (`bendIterations` times)                                                    |
+| 5   | `untangle`          | one per vertex       | a vertex of a crossing (edge through triangle): push to shorten the contour, mark it (not if pressed) |
+| 6   | `selfCollide`       | one per vertex       | unmarked vertices: push it and its candidate triangles apart                                          |
+| 7   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding))         |
+| 8   | `collide`           | one per vertex       | self-collision pushes, long-range attachment (held vertices give way in proportion),                  |
+|     |                     |                      | then colliders with friction, and whether the vertex is pressed                                       |
+| 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                          |
 
 ### Predict
 
@@ -124,7 +124,9 @@ candidate's edge passes through, moves 1 mm along the summed directions that sho
 where the two surfaces cut (a simplified intersection contour minimization, Volino &
 Magnenat-Thalmann 2006), and skips the contacts that substep, which would hold it on the side it
 went to. A vertex in a crossing for more than 20 substeps in a row keeps each move, contacts off, for
-10 substeps, so it ends clear of the other layer. Crossings the rest shape already has within two edges of their triangle (at seams where
+10 substeps, so it ends clear of the other layer. It rests where the cloth is **pressed**: vertices lying on a plane
+that faces up (for 300 substeps after) or held by a grab (120, unless the grab took it from a heap), and the layers near them, 30 substeps
+less from each to the next. Crossings the rest shape already has within two edges of their triangle (at seams where
 pieces meet) are left alone. See [Self-collision](../guide/self-collision#untangling).
 
 ### Collide
@@ -173,7 +175,7 @@ vertex gathering the unnormalized normals of its triangles through the vertex â†
 - **Self-collision.** Points against triangles: two edges can cross with no point near a triangle,
   folds tighter than a triangle can cross, and layers closing faster than about 3.5 m/s can be
   missed. Untangling undoes such crossings at 0.6 m/s while the layers are within a few centimeters
-  of each other (on each other's candidate lists); deeper ones (a sleeve meshed through the body)
+  of each other (on each other's candidate lists), but not inside a heap on the floor or in a hand's grip; deeper ones (a sleeve meshed through the body)
   stay.
 - **Convergence.** With one iteration per substep, constraints stiffer than a single pass can
   reach come out softer. The hem of a 1 m cloth hanging from its top edge sags 2.8 cm at 300

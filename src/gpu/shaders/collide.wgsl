@@ -1,8 +1,8 @@
 // Per-vertex constraints, after stretch and bending: the untangling move and the self-contacts' push
 // (from untangle.wgsl and selfCollide.wgsl; zero without self-collision), the long-range attachment to the nearest pinned
-// vertex, then every collider with thickness and friction. Each thread writes only its own vertex.
-// CPU twin: `constrainVertices` in src/cpu/kernels.ts, `applySelfPush` in src/sim/selfCollision.ts and
-// `collideVertex` in src/sim/colliders.ts.
+// vertex, then every collider with thickness and friction, and last whether the vertex is pressed. Each thread writes only its own vertex.
+// CPU twin: `constrainVertices` in src/cpu/kernels.ts, `applySelfPush` in src/sim/selfCollision.ts,
+// `collideVertex` in src/sim/colliders.ts and `pressVertex` in src/sim/untangle.ts.
 
 // A collider packed by `packColliders` (src/sim/colliders.ts): `head` is (kind, friction, radius, 0),
 // then the shape's two points at the start of the frame (a0, b0) and at its end (a1, b1).
@@ -20,7 +20,7 @@ struct Collider {
 @group(0) @binding(3) var<storage, read> vertexParams: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> vertexAnchor: array<u32>;
 @group(0) @binding(5) var<uniform> colliders: array<Collider, MAX_COLLIDERS>;
-@group(0) @binding(6) var<storage, read> selfDelta: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> selfDelta: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read> restState: array<vec4<f32>>;
 // Written atomically by selfCollide.wgsl; here each thread touches its own vertex only.
 @group(0) @binding(8) var<storage, read_write> selfPush: array<i32>;
@@ -69,6 +69,12 @@ fn surface(c: Collider, x: vec3<f32>, f0: f32, f: f32) -> Contact {
   return out;
 }
 
+// How pressed a held vertex is, given its w: if it already was when the grab took it (picked up from
+// a heap), it rests but passes nothing on.
+fn heldPress(w: f32) -> f32 {
+  return select(-UNTANGLE_HELD, -1.0, w < 0.0 && w != -UNTANGLE_HELD);
+}
+
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -76,7 +82,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let p = pos[i];
+  // Held by a grab: heavier than at rest, or not free to move at all.
+  let held = p.w < HELD_SHARE * restState[i].w;
   if (p.w <= 0.0) {
+    if (held) {
+      selfDelta[i].w = heldPress(selfDelta[i].w);
+    }
     return;
   }
   var x = p.xyz + selfDelta[i].xyz;
@@ -118,6 +129,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
 
+  var lies = false;
   // Colliders: push out to the thickness, then Coulomb friction against the surface's motion.
   for (var k = 0u; k < params.colliderCount; k++) {
     let c = colliders[k];
@@ -126,6 +138,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (!(push > 0.0)) {
       continue;
     }
+    lies = lies || (u32(c.head.x) == 0u && hit.n.y > UNTANGLE_PRESSED_UP);
     x += hit.n * push;
     let dx = x - start - hit.m;
     let tangent = dx - dot(dx, hit.n) * hit.n;
@@ -137,4 +150,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     x -= tangent * min(1.0, mu * push / slide);
   }
   pos[i] = vec4<f32>(x, p.w);
+
+  // Pressed on the floor, in a hand, or by the layers around (w < 0): untangle.wgsl leaves it alone.
+  let w = selfDelta[i].w;
+  let pressed = max(f32(max(select(0, UNTANGLE_PRESSED, lies), selfPush[o + 9u])), -w - 1.0);
+  selfDelta[i].w = select(select(max(w, 0.0), -pressed, pressed > 0.0), heldPress(w), held);
+  selfPush[o + 9u] = 0;
 }

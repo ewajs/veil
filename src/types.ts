@@ -235,7 +235,9 @@ export interface WorldOptions {
   /**
    * Untangling: where self-collision finds layers already crossed (an edge through a triangle),
    * their vertices are pushed to shorten the line where the layers cut each other, until they come
-   * apart, instead of being held on the side they went to. Only with self-collision. Default on.
+   * apart, instead of being held on the side they went to. It rests where cloth lies in a heap on a
+   * plane or is bunched in a grab, where there is no room to come apart and it would only shake the
+   * cloth. Only with self-collision. Default on.
    */
   readonly untangle?: boolean;
 }

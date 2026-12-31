@@ -12,6 +12,11 @@
  * plane; the edge should go the way of the sign of `(g · E)(n · E)`, `E` the edge, and the triangle
  * the other way. Each vertex sums its share as an edge end and as a triangle corner (a gather: no
  * two threads write one vertex).
+ *
+ * It needs room to pull the layers apart. Where cloth is **pressed**, lying on the floor or bunched in
+ * a hand, there is none: weight or the hand puts back every crossing it undoes, and its pushes only
+ * keep the cloth shaking. So it rests there (see {@link UNTANGLE_PRESSED}), and starts again once the
+ * cloth is lifted or let go.
  */
 import type { WorldLayout } from '../model/layout';
 
@@ -33,8 +38,31 @@ export const UNTANGLE_PATIENCE = 20;
 export const UNTANGLE_HOLD = 10;
 
 /**
+ * How many substeps a vertex stays pressed after it last lay on a plane that faces up. Pressed
+ * vertices don't untangle. Layers pass it on: a vertex and a triangle close enough to be candidates
+ * give each other what the most pressed of them has, less {@link UNTANGLE_PRESSED_HOP}, so a whole
+ * heap is pressed, up to 10 layers or edges away from the floor.
+ */
+export const UNTANGLE_PRESSED = 300;
+
+/**
+ * The same for a vertex a grab holds: about 3 layers or edges from the hand. Only if it wasn't pressed
+ * already when the grab took it. A cloth picked up from a heap brings its tangles along; if the part
+ * near the hand rested, the tangles that reach out of it could never close, and untangling would push
+ * at them forever. The half tells it from the whole numbers counted down since the floor.
+ */
+export const UNTANGLE_HELD = 120.5;
+
+/** What being pressed loses from a layer to the next, substeps (see {@link UNTANGLE_PRESSED}). */
+export const UNTANGLE_PRESSED_HOP = 30;
+
+/** A plane whose unit normal has at least this much up in it presses the cloth lying on it (30°). */
+export const UNTANGLE_PRESSED_UP = 0.5;
+
+/**
  * A marked vertex's `w` is the substeps its push still lasts, this one included, plus this times how
  * many times in a row it has found itself in a crossing (up to one past {@link UNTANGLE_PATIENCE}).
+ * A pressed vertex's is minus the substeps it still has left ({@link UNTANGLE_PRESSED}).
  */
 export const UNTANGLE_AGE_UNIT = 16;
 
@@ -317,7 +345,8 @@ const push = [0, 0, 0];
 
 /**
  * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
- * w]` per vertex, `w` above 0 where the vertex is untangling, else all 0). `delta` must come in as
+ * w]` per vertex, `w` above 0 where the vertex is untangling, below 0 where it is pressed, else all
+ * 0). `delta` must come in as
  * the last substep left it: a vertex stuck in a crossing for {@link UNTANGLE_PATIENCE} substeps
  * keeps each push for {@link UNTANGLE_HOLD} of them ({@link UNTANGLE_AGE_UNIT} says how `w` counts
  * both). Self-collision (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
@@ -331,6 +360,10 @@ export function untangleDeltas(
 ): void {
   for (let v = 0; v < layout.vertexCount; v++) {
     const mark = delta[4 * v + 3];
+    if (mark < 0) {
+      delta.fill(0, 4 * v, 4 * v + 3);
+      continue;
+    }
     const free = pos[4 * v + 3] > 0 && !layout.restTangled[v];
     if (free && mark % UNTANGLE_AGE_UNIT > 1) {
       delta[4 * v + 3] = mark - 1;
@@ -343,4 +376,27 @@ export function untangleDeltas(
     const hold = age > UNTANGLE_PATIENCE ? UNTANGLE_HOLD : 1;
     delta[4 * v + 3] = UNTANGLE_AGE_UNIT * age + hold;
   }
+}
+
+/**
+ * How pressed vertex `i` is after this substep, into its `w` in `delta` (part of `collide.wgsl`, last
+ * of the vertex's constraints). A pressed vertex stops untangling. If a grab holds it, it is
+ * {@link UNTANGLE_HELD}, or 1 if it was already pressed when the grab took it: it rests, but passes
+ * nothing on. Else it is the most of {@link UNTANGLE_PRESSED} if it `lies` on a plane, what its
+ * neighbors `passed` on, and what it had less one.
+ */
+export function pressVertex(
+  delta: Float32Array,
+  i: number,
+  held: boolean,
+  lies: boolean,
+  passed: number,
+): void {
+  const w = delta[4 * i + 3];
+  if (held) {
+    delta[4 * i + 3] = w < 0 && w !== -UNTANGLE_HELD ? -1 : -UNTANGLE_HELD;
+    return;
+  }
+  const pressed = Math.max(lies ? UNTANGLE_PRESSED : 0, passed, -w - 1);
+  delta[4 * i + 3] = pressed > 0 ? -pressed : Math.max(w, 0);
 }

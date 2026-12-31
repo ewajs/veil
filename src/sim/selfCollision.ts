@@ -12,6 +12,7 @@
  * doesn't depend on thread order.
  */
 import type { WorldLayout } from '../model/layout';
+import { UNTANGLE_PRESSED_HOP } from './untangle';
 
 /** Candidate triangles kept per vertex. */
 export const SELF_CANDIDATES = 32;
@@ -392,12 +393,12 @@ const prevNormal = [0, 0, 0];
  */
 export const SELF_SEPARATION_SPEED = 0.2;
 /**
- * Whole numbers per vertex in the contacts' sums, `[x, y, z, ox, oy, oz, count, crowd, most]`: the
- * push, the part of it that changes no velocity, how many contacts the vertex is in, how many to
- * share each push among, and the largest push any one contact asks for. See
- * {@link selfCollisionPushes}.
+ * Whole numbers per vertex in the contacts' sums, `[x, y, z, ox, oy, oz, count, crowd, most,
+ * pressed]`: the push, the part of it that changes no velocity, how many contacts the vertex is in,
+ * how many to share each push among, the largest push any one contact asks for, and how pressed the
+ * layers around it are (see `UNTANGLE_PRESSED`). See {@link selfCollisionPushes}.
  */
-export const SELF_PUSH_SLOTS = 9;
+export const SELF_PUSH_SLOTS = 10;
 /**
  * Units per meter of those sums. Whole numbers add up to the same total in any order, so the GPU's
  * threads can add to one vertex at once and still agree with the CPU: 2²⁸ is 4 nm, up to ±8 m.
@@ -425,6 +426,9 @@ const units = (meters: number) => Math.trunc(meters * SELF_PUSH_UNITS);
  * crowd: the most contacts any of its four vertices has been in lately. One factor for the whole
  * contact keeps action and reaction equal.
  *
+ * Layers close enough to be candidates also pass on that they are pressed (see `UNTANGLE_PRESSED`),
+ * touching or not.
+ *
  * @param h Duration of the substep, seconds.
  */
 export function selfCollisionPushes(
@@ -439,6 +443,7 @@ export function selfCollisionPushes(
   const { triangles, vertexParams, triangleBoundary } = layout;
   const stride = SELF_CANDIDATES + 1;
   const crowd = (i: number) => push[SELF_PUSH_SLOTS * i + 7];
+  const pressed = (i: number) => -delta[4 * i + 3];
   for (let v = 0; v < layout.vertexCount; v++) {
     const count = candidates[stride * v];
     const wv = pos[4 * v + 3];
@@ -453,6 +458,12 @@ export function selfCollisionPushes(
     for (let k = 0; k < count; k++) {
       const t = candidates[stride * v + 1 + k];
       const [a, b, c] = [triangles[4 * t], triangles[4 * t + 1], triangles[4 * t + 2]];
+      const passed =
+        Math.max(pressed(v), pressed(a), pressed(b), pressed(c)) - UNTANGLE_PRESSED_HOP;
+      for (const i of [v, a, b, c]) {
+        const o = SELF_PUSH_SLOTS * i + 9;
+        push[o] = Math.max(push[o], passed);
+      }
       if (!unitNormal(pos, a, b, c, normal)) continue;
       closestOnTriangle(x, y, z, pos, a, b, c, closest);
       const { u, v: bv, w } = closest;

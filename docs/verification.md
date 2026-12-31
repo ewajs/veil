@@ -3,6 +3,43 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Untangling rests where cloth is pressed (Dec 31, 2026)
+
+The owner, on an iPhone 15 Pro: the drape dropped on the floor shakes a lot before it settles, and so
+does a cloth pinched onto itself. Main (61d6d4e) and after, on the same variations, not used to
+choose the version (except 8 of the 24 lifts). M1 Pro, Chrome, on the GPU, 10 substeps per frame. Shake is how much a vertex's
+velocity changes from one frame to the next, averaged over the cloth; crossings are edges through triangles.
+
+| Scene                                                             |   Before |   After |
+| ----------------------------------------------------------------- | -------: | ------: |
+| Drape pulled off its ball and dropped (8): shake, 0.5–1.5 s after | 627 mm/s | 19 mm/s |
+| … 4–5 s after                                                     | 267 mm/s |  2 mm/s |
+| … GPU time per frame                                              |  14.1 ms |  4.8 ms |
+| … crossings left inside the heap                                  |      202 |   3,852 |
+| Hanging square pinched onto itself, held still (8): shake         |  47 mm/s | 23 mm/s |
+| … crossings in the pinch                                          |       14 |      81 |
+| That drape lifted out of its heap (24): shake, 4 s after          |  70 mm/s | 44 mm/s |
+| … crossings                                                       |       17 |      29 |
+| Small heaps (16): speed after 10 s, mean                          |  11 mm/s |  2 mm/s |
+| Satin shirt pulled three times (12): crossings, mean              |     45.7 |    24.1 |
+| Satin maxi in twice the usual breeze (12): crossings, mean        |      1.5 |     7.5 |
+
+The change before last ("Vertices stuck in a tangle are pushed clear", below) had made big drops worse at
+first: it was tested on small heaps only. Now `e2e/demo.e2e.ts` drops the drape and measures it
+(0.36 → 0.01 m/s, 1.5 to 2 s after letting go).
+
+The maxi's mean comes from one run of 12 that tangled for a moment (134 crossings, 7 at the end); its hem
+hangs 9 cm above the floor and nothing holds it, so this change shouldn't touch it.
+
+**Not solved:** the layers inside a heap cross each other while it lies there; up close, some creases are
+sharper than real fabric's and layers cut through each other in places. A pinch still shakes a little,
+half as much as before. A lifted cloth shakes for a second or two while it comes undone.
+
+Tried and dropped: slower, speed-capped or velocity-free pushes and giving up on a tangle after a while
+(calm heaps, but pulled shirts ended with two to four times the crossings); edge–edge contacts (+50 % GPU
+time, no calmer); resting around the hand after a lift too (tangles that reach out of the resting part
+can't close and are pushed forever: 60 mm/s).
+
 ## A turning capsule carries the cloth around (Dec 30, 2026)
 
 Measured in Cloth (its page, M1 Pro, Chrome) on the turning dress form, two runs each, before

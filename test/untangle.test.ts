@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createCpuWorld } from '../src/cpu/CpuWorld';
+import { createGrid } from '../src/meshes/grid';
 import { buildClothModel } from '../src/model/cloth';
 import { buildLayout } from '../src/model/layout';
 import {
@@ -13,14 +14,17 @@ import {
 } from '../src/sim/selfCollision';
 import {
   pierce,
+  pressVertex,
+  UNTANGLE_HELD,
   UNTANGLE_HOLD,
   UNTANGLE_PATIENCE,
+  UNTANGLE_PRESSED,
   UNTANGLE_STEP,
   untangleDeltas,
 } from '../src/sim/untangle';
 import type { ClothSpec } from '../src/types';
-import { crossingEdgesOfAll, leastGapAbove } from './crossings';
-import { run, tangledSheets, TANGLE_HEIGHT } from './scenes';
+import { crossingEdges, crossingEdgesOfAll, leastGapAbove } from './crossings';
+import { meanSpeed, run, tangledSheets, TANGLE_HEIGHT } from './scenes';
 
 describe('pierce', () => {
   // A triangle in the y = 0 plane (counter-clockwise from +y), then the ends of segments.
@@ -154,6 +158,102 @@ describe('untangling', () => {
   it('without it, self-collision holds the crossing', () => {
     const { out } = tangle(false, [2]);
     expect(out[1]).toBeGreaterThan(30); // measured 52: each vertex kept on the side it went to
+  });
+});
+
+describe('pressed cloth', () => {
+  it('is left alone until it has not been pressed for UNTANGLE_PRESSED substeps', () => {
+    const layout = buildLayout(tangledSheets().map((s) => buildClothModel(s)));
+    const search = allocateSelfCandidates(layout);
+    const pos = layout.restState;
+    findSelfCandidates(pos, new Float32Array(pos.length), layout, 1 / 120, search);
+    const delta = new Float32Array(pos.length);
+    /** One substep of untangling and pressing, no layer passing it on; whether any vertex moved. */
+    const substep = (lies: boolean) => {
+      untangleDeltas(pos, layout, search.candidates, SELF_CANDIDATES + 1, delta);
+      const moved = delta.some((x, i) => i % 4 !== 3 && x !== 0);
+      for (let v = 0; v < layout.vertexCount; v++) pressVertex(delta, v, false, lies, 0);
+      return moved;
+    };
+    expect(substep(true)).toBe(true);
+    for (let s = 0; s < UNTANGLE_PRESSED; s++) expect(substep(false)).toBe(false);
+    expect(substep(false)).toBe(true);
+  });
+
+  it('spreads from a hand, unless the hand took cloth that was already pressed', () => {
+    const held = (w: number) => {
+      const delta = Float32Array.of(0, 0, 0, w);
+      for (let s = 0; s < 2 * UNTANGLE_PRESSED; s++) pressVertex(delta, 0, true, false, 0);
+      return -delta[3];
+    };
+    // Hanging free, or still coming undone.
+    expect(held(0)).toBe(UNTANGLE_HELD);
+    expect(held(17)).toBe(UNTANGLE_HELD);
+    // From the floor, or from inside a heap: it rests, but has nothing to pass on.
+    expect(held(-UNTANGLE_PRESSED)).toBe(1);
+    expect(held(-120)).toBe(1);
+  });
+
+  /** A slightly wavy square of fabric, 40 cm, and how fast its vertices move from frame to frame. */
+  const crumpled = (bottom: number, pinned: boolean) => {
+    const [cells, size] = [16, 0.4];
+    const grid = createGrid({
+      width: size,
+      height: size,
+      columns: cells,
+      rows: cells,
+      center: [0, bottom + size / 2, 0],
+    });
+    const p = grid.positions;
+    for (let i = 0; i < p.length; i += 3) {
+      p[i + 2] += 0.02 * Math.sin(7 * p[i + 1] + 5 * p[i]) + 0.01 * Math.sin(17 * p[i]);
+    }
+    const top = cells * grid.stride;
+    const world = createCpuWorld();
+    const cloth = world.addCloth({
+      ...grid,
+      ...(pinned ? { pinned: Uint32Array.from([top, top + cells]) } : {}),
+    });
+    world.addCollider({ kind: 'plane', point: [0, 0, 0], normal: [0, 1, 0] });
+    /** Mean speed over the last quarter second of `seconds`, m/s. */
+    const speedAfter = (seconds: number) => {
+      run(world, seconds - 0.25);
+      let sum = 0;
+      for (let f = 0; f < 15; f++) {
+        const before = world.positions(cloth).slice();
+        world.step(1 / 60);
+        const after = world.positions(cloth);
+        sum += meanSpeed(after.map((x, i) => (x - before[i]) * 60));
+      }
+      return sum / 15;
+    };
+    return { grid, world, cloth, speedAfter };
+  };
+
+  it('a dropped cloth comes to rest in a heap, and untangles when lifted', () => {
+    const { grid, world, cloth, speedAfter } = crumpled(0.1, false);
+    // It lands within 0.3 s. Measured 0.005 m/s; 0.43 while the heap still untangled itself.
+    expect(speedAfter(1.5)).toBeLessThan(0.03);
+    // Its layers cross while it lies there. Lifted, it comes undone.
+    const crossings = () => crossingEdges(grid.triangles, world.positions(cloth));
+    expect(crossings()).toBeGreaterThan(50); // measured 318
+    const corner = grid.positions.length / 3 - 1;
+    const [x, y, z] = world.positions(cloth).subarray(3 * corner, 3 * corner + 3);
+    world.grab(cloth, corner, [x, y, z], { radius: 0.05 });
+    run(world, 0.5, (t) => world.moveGrab([x, y + 1.6 * t, z]));
+    run(world, 2);
+    expect(crossings()).toBeLessThan(10); // measured 0
+  });
+
+  it('a cloth held bunched against itself hangs still', () => {
+    const { grid, world, cloth, speedAfter } = crumpled(0.8, true);
+    run(world, 0.5);
+    const v = 8 * grid.stride + 12;
+    const [x, y, z] = world.positions(cloth).subarray(3 * v, 3 * v + 3);
+    world.grab(cloth, v, [x, y, z], { radius: 0.05 });
+    run(world, 0.5, (t) => world.moveGrab([x - 0.4 * t, y + 0.1 * t, z + 0.2 * t]));
+    // Measured 0.040 m/s; 0.22 while it untangled itself in the hand.
+    expect(speedAfter(1.5)).toBeLessThan(0.1);
   });
 });
 

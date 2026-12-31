@@ -105,15 +105,39 @@ nothing to push, and the contacts take over again.
 
 Some tangles don't come apart that way. The moment a point is free, the contacts take over, and
 while the layers are still a hair apart, with half their neighbors crossed, the next small motion
-puts it back through. In a heap on the floor that never ended: free, crossed, free, crossed, and the
-whole pile trembled. So a point that has been stuck in a crossing for more than 20 substeps (a
+puts it back through: free, crossed, free, crossed. So a point that has been stuck in a crossing for more than 20 substeps (a
 thirtieth of a second) gets a longer push: 10 substeps the same way, contacts off, about a
 centimeter. It overshoots, on purpose. When the contacts come back they find the layers clearly
 apart, each on its own side. Points that only brush through another layer seldom wait that long, and they
 shouldn't get the long push: when every crossing got it, a skirt in the wind poked through itself
 several times more.
 
-One kind of crossing is left alone: the ones the cloth is sewn with. Where three pieces meet at a
+### Where untangling must rest
+
+Pulling layers apart takes room. In a heap on the floor there is none: the weight above presses every
+layer back onto the one below, so a layer pushed out of one crossing goes straight into another. And
+each push adds speed, a millimeter every substep, over and over. It works like a small motor in every
+fold. A cloth dropped on the floor used to shake for seconds, with nothing moving it but the solver
+itself; a cloth bunched up in a hand did the same.
+
+So untangling rests where the cloth is **pressed**. A point that lies on the floor is pressed, and so
+is one held by a hand (with one exception, below). Layers that nearly touch tell each other, so the news climbs through the heap,
+a little weaker from each layer to the next, and dies out about ten layers up, or three from a hand.
+Pressed points still collide and rub; they just stop trying to come undone. Now a dropped cloth lands and lies still
+within a second.
+
+The price is that the layers inside a heap stay crossed, where hardly anyone can see them. Half a
+second after the cloth is picked up, it no longer counts as pressed, and it comes undone in the air.
+
+That is where the exception comes in. A tangle comes undone by shortening the line where the layers cut
+each other until it's gone. If part of that line lies in cloth that rests, it can never go, and the part
+that doesn't rest is pushed forever: the motor again. A cloth picked up from a heap brings many tangles
+along, and some would always reach into the hand's grip. So a hand that takes hold of cloth that is
+already pressed doesn't press what is around it, and everything can come undone.
+
+### Crossings sewn in
+
+One kind of crossing is always left alone: the ones the cloth is sewn with. Where three pieces meet at a
 seam, say a hood, the front panels and the body at a neckline, the mesh can't always keep their
 triangles out of each other right next to the seam, and they cross already at rest. Pushing those
 apart only fights the stretch constraints, which pull them straight back, so untangling pushes
@@ -136,10 +160,9 @@ panels, a sleeve through the body) is a flaw of the mesh, and untangling undoes 
   resolves tighter folds. A free skirt whose inside is sheltered from the wind (see
   [Wind](./wind)) shows it in strong gusts: nothing holds its front out, so the front crumples
   onto the back and its hem folds under. In a breeze, or around a body, it doesn't.
-- **A heap that always lies perfectly still.** A cloth dropped in a pile on the floor calms down, and
-  about half the time comes nearly to rest, but some piles keep a slow stir (12 mm/s on average): a
-  tight fold can go on crossing and being untangled (see above). Garments on a body or a hanger, and
-  layers lying flat, do come to rest.
+- **The inside of a heap.** The layers of a cloth dropped in a pile cross each other, and stay that way
+  while it lies there (see above). Seen up close, some folds have sharper creases than real fabric. Lifted,
+  most of it comes undone within a second or two, shaking a little as it does.
 - **Every tangle after a violent pull.** A shirt yanked hard by the hem passes through itself; most
   come fully apart in a few seconds, but some keep a few points crossed.
 - **Very fast layers.** The search looks ahead at most 3 cm between searches: layers closing faster
@@ -256,6 +279,20 @@ per-vertex pass adds the move like a contact's. A vertex marked for more than
 substeps before it looks again, whether or not it still crosses anything. The mark counts both: the
 substeps the move still lasts, plus 16 times the looks in a row that found a crossing.
 
+A vertex is **pressed** by $p$ substeps, and untangles only while $p = 0$. Each substep
+
+$$
+p \leftarrow \max\big(p - 1,\; s,\; \max_{c}\,\max_{i \in c} p_i - 30\big),
+$$
+
+where $s$ is `UNTANGLE_PRESSED` = 300 if the vertex lies on a plane whose normal points up (by more than
+0.5), else 0; and $c$ runs over the candidate pairs the vertex
+is part of, each a vertex and a triangle, $i$ over their four vertices (`UNTANGLE_PRESSED_HOP` = 30). It
+uses the candidates, not the contacts, so layers a few millimeters apart count too. A vertex held by a
+grab has $p$ = `UNTANGLE_HELD` = 120.5 for as long as it is held; or, if it was already pressed when the grab took
+it, $p = 1$, which passes nothing on. A vertex that isn't
+pressed any more counts down to 0 in at most half a second.
+
 This is intersection contour minimization (Volino & Magnenat-Thalmann 2006) in a simplified,
 translational form: Volino and Magnenat-Thalmann move the surfaces along the gradient of the
 contour's length, computed over the whole contour; here each piercing gives a direction from its
@@ -303,7 +340,7 @@ largest distance from a triangle's center to its corners at rest:
 
 - `src/sim/selfCollision.ts`: the grid (`buildSelfGrid`), the search (`findSelfCandidates`) and the
   contact (`selfCollisionPushes`, `applySelfPush`), on the CPU; `src/sim/untangle.ts`: untangling
-  (`untangleDeltas`).
+  (`untangleDeltas`) and where it rests (`pressVertex`).
 - `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`,
   `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` applies the pushes.
 - `src/model/restTangle.ts`: the crossings sewn in at seams (`findRestTangled`).
@@ -312,6 +349,6 @@ largest distance from a triangle's center to its corners at rest:
   `src/model/layout.ts`.
 - The tests: `test/selfCollision.test.ts` (the closest point, the search, sheets stacking, the center of
   mass, a skirt in a breeze), `test/untangle.test.ts` (the piercing test, the direction of the pushes, the tangled
-  sheets) and the skirt and tangled-sheets agreement tests in `e2e/agreement.e2e.ts`.
+  sheets, a dropped cloth and a bunched one coming to rest) and the skirt and tangled-sheets agreement tests in `e2e/agreement.e2e.ts`.
 
 :::
