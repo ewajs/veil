@@ -104,7 +104,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   substep, one thread per vertex, after bending: push out to the cloth's `thickness`, then
   position-level Coulomb friction against the surface's motion (Macklin et al. 2014; a capsule's
   includes its axis turning, Dec 30, 2026: without it a turning body of horizontal capsules held a
-  sash back to 27 % of its turn; a spin about its own axis can't be seen), contact μ the
+  sash back to 27 % of its turn; a turn about its own axis moves neither end, so it is the optional
+  `spin`, an angle, owner's yes Dec 31, 2026), contact μ the
   geometric mean of cloth and collider. Last in the substep so nothing undoes it. GPU and CPU agree
   through contact to ~0.1 mm mean; single vertices can differ by millimeters (contact branches).
 - **Long-range attachments on by default** (Kim et al. 2012), in the same per-vertex pass: each

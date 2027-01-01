@@ -60,7 +60,7 @@ as plain integers, applies the sums and clears them. No shader uses `atomicCompa
 which WebKit's Metal backend miscompiles (it kept NeDO off iPhones in the Cloth demo).
 
 `colliders` is rewritten once per frame: up to 64 colliders, each 20 floats (`kind`, `friction`,
-`radius`, padding, then two points for the pose at the last frame and two for the new one; a plane's
+`radius`, a capsule's spin over the frame, then two points for the pose at the last frame and two for the new one; a plane's
 are a point and its normal, a sphere's its center twice). `params` (96 bytes) carries the substep's
 start and end fractions of the frame for blending them, and the grabbed vertex with its target,
 the size of its patch and whether this substep takes the patch's offsets. The patch itself

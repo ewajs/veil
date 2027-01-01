@@ -144,8 +144,8 @@ One thread per vertex, each writing only itself:
    thickness); then remove the slide $\mathbf{s}$ (motion over the substep relative to the surface's,
    tangential part) by $\min(1, \mu\delta/|\mathbf{s}|)$ with
    $\mu = \sqrt{\mu_\text{cloth}\mu_\text{collider}}$ (Macklin et al. 2014). Collider poses are
-   blended linearly across the frame; a capsule's surface moves with its axis and turns with it, but
-   a spin about its own axis isn't seen. See [Collisions and friction](../guide/collisions).
+   blended linearly across the frame; a capsule's surface moves with its axis, turns with it, and
+   spins about it by its `spin`. See [Collisions and friction](../guide/collisions).
 
 ### Velocities
 

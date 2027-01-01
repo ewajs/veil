@@ -13,7 +13,8 @@ export enum ColliderKind {
 }
 
 /**
- * Floats per packed collider: a header `[kind, friction, radius, 0]` (the kind as a float), then the shape's two
+ * Floats per packed collider: a header `[kind, friction, radius, spin]` (the kind as
+ * a float, the spin as the angle turned during the frame), then the shape's two
  * points at the start of the frame and at its end, `[a₀, 0, b₀, 0, a₁, 0, b₁, 0]`. A plane's points
  * are a point on it and its unit normal; a sphere's are its center twice; a capsule's, its ends.
  */
@@ -27,6 +28,8 @@ export interface ResolvedCollider {
   readonly radius: number;
   readonly a: Vec3;
   readonly b: Vec3;
+  /** Turn about the axis from `a` to `b`, radians; 0 but for capsules. */
+  readonly spin: number;
 }
 
 const finite = (v: Vec3) => v.length === 3 && v.every(Number.isFinite);
@@ -34,7 +37,7 @@ const finite = (v: Vec3) => v.length === 3 && v.every(Number.isFinite);
 /**
  * Checks a collider and reduces it to two points and a radius.
  *
- * @throws If a point isn't finite, a radius isn't positive, a plane's normal is zero or the friction
+ * @throws If a point or a spin isn't finite, a radius isn't positive, a plane's normal is zero or the friction
  *   is negative.
  */
 export function resolveCollider(spec: ColliderSpec): ResolvedCollider {
@@ -53,6 +56,7 @@ export function resolveCollider(spec: ColliderSpec): ResolvedCollider {
         radius: 0,
         a: [...spec.point],
         b: [x / len, y / len, z / len],
+        spin: 0,
       };
     }
     case 'sphere':
@@ -65,14 +69,16 @@ export function resolveCollider(spec: ColliderSpec): ResolvedCollider {
         radius: spec.radius,
         a: [...spec.center],
         b: [...spec.center],
+        spin: 0,
       };
     case 'capsule':
       if (
         !finite(spec.a) ||
         !finite(spec.b) ||
-        !(spec.radius > 0 && Number.isFinite(spec.radius))
+        !(spec.radius > 0 && Number.isFinite(spec.radius)) ||
+        !Number.isFinite(spec.spin ?? 0)
       ) {
-        throw new Error('[veil] a capsule needs finite ends and a positive radius');
+        throw new Error('[veil] a capsule needs finite ends, a positive radius and a finite spin');
       }
       return {
         kind: ColliderKind.Capsule,
@@ -80,6 +86,7 @@ export function resolveCollider(spec: ColliderSpec): ResolvedCollider {
         radius: spec.radius,
         a: [...spec.a],
         b: [...spec.b],
+        spin: spec.spin ?? 0,
       };
     default:
       throw new Error('[veil] unknown collider kind');
@@ -100,6 +107,7 @@ export function packColliders(colliders: readonly ColliderMotion[]): Float32Arra
     data[o] = to.kind;
     data[o + 1] = to.friction;
     data[o + 2] = to.radius;
+    data[o + 3] = to.spin - from.spin;
     data.set(from.a, o + 4);
     data.set(from.b, o + 8);
     data.set(to.a, o + 12);
@@ -182,8 +190,7 @@ function surface(
   contact.mz = qz - p0z;
   // A capsule that turns also sweeps its surface around that axis point: take the offset from the
   // axis, L = radius·n, back by the rotation that brings the axis to its earlier direction, with
-  // w = u × u₀ (sine) and c = u · u₀ (cosine): R L = L + w × L + w × (w × L) / (1 + c). A spin
-  // about the axis itself doesn't move the ends, so it can't be seen.
+  // w = u × u₀ (sine) and c = u · u₀ (cosine): R L = L + w × L + w × (w × L) / (1 + c).
   const s0x = at(4, f0) - at(0, f0);
   const s0y = at(5, f0) - at(1, f0);
   const s0z = at(6, f0) - at(2, f0);
@@ -199,6 +206,11 @@ function surface(
   contact.mx -= kx + (wy * kz - wz * ky) / (1 + c);
   contact.my -= ky + (wz * kx - wx * kz) / (1 + c);
   contact.mz -= kz + (wx * ky - wy * kx) / (1 + c);
+  // Its spin moves the surface around the axis itself: angle · u × L, small within a substep.
+  const turn = (data[o + 3] * (f - f0) * radius) / Math.sqrt(ss);
+  contact.mx += turn * (sy * nz - sz * ny);
+  contact.my += turn * (sz * nx - sx * nz);
+  contact.mz += turn * (sx * ny - sy * nx);
 }
 
 /**

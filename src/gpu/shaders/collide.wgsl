@@ -4,7 +4,7 @@
 // CPU twin: `constrainVertices` in src/cpu/kernels.ts, `applySelfPush` in src/sim/selfCollision.ts,
 // `collideVertex` in src/sim/colliders.ts and `pressVertex` in src/sim/untangle.ts.
 
-// A collider packed by `packColliders` (src/sim/colliders.ts): `head` is (kind, friction, radius, 0),
+// A collider packed by `packColliders` (src/sim/colliders.ts): `head` is (kind, friction, radius, spin over the frame),
 // then the shape's two points at the start of the frame (a0, b0) and at its end (a1, b1).
 struct Collider {
   head: vec4<f32>,
@@ -65,6 +65,8 @@ fn surface(c: Collider, x: vec3<f32>, f0: f32, f: f32) -> Contact {
     let w = cross(s, s0) / lengths;
     let k = cross(w, c.head.z * out.n);
     out.m -= k + cross(w, k) / (1.0 + max(-0.99, dot(s, s0) / lengths));
+    // Its spin about the axis itself.
+    out.m += c.head.w * (f - f0) * c.head.z / length(s) * cross(s, out.n);
   }
   return out;
 }

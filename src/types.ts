@@ -165,13 +165,21 @@ export interface CapsuleCollider extends ColliderBase {
   readonly b: Vec3;
   /** Radius, meters. */
   readonly radius: number;
+  /**
+   * How far the capsule has turned about its own axis, radians, right-handed about `a` → `b` (a neck
+   * that turns, a rolling pin). Default 0. Only its change from one `updateCollider` to the next
+   * counts: friction drags the cloth around with the surface. Keep it continuous (past 2π, don't start
+   * again at 0) and keep passing it, or the capsule spins back. Leave out what moving `a` and `b`
+   * already turns: the smallest rotation that takes the axis from its old direction to the new one.
+   */
+  readonly spin?: number;
 }
 
 /**
  * A solid shape the cloth can't pass through. Move it between frames with `updateCollider`: the
- * cloth sees it move smoothly through the frame's substeps, and friction drags the cloth along. Only
- * motion that moves the shape's points counts: a capsule or a ball that spins about its own axis rubs
- * the cloth as if it were still.
+ * cloth sees it move smoothly through the frame's substeps, and friction drags the cloth along. A
+ * capsule's turn about its own axis moves neither end, so it has its own field, `spin`; a ball that
+ * spins rubs the cloth as if it were still (a capsule with its ends close together does it).
  */
 export type ColliderSpec = PlaneCollider | SphereCollider | CapsuleCollider;
 

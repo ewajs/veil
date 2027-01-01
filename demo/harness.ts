@@ -81,13 +81,15 @@ export interface CompareOptions {
   readonly movePins?: Vec3;
   /**
    * Put a horizontal capsule in place of the scene's colliders, centered at `center`, and turn it
-   * about the vertical by `angle` radians over the run. Its friction is 1.
+   * about the vertical by `angle` radians over the run, and about its own axis by `spin` (default 0).
+   * Its friction is 1.
    */
   readonly turningCapsule?: {
     readonly center: Vec3;
     readonly halfLength: number;
     readonly radius: number;
     readonly angle: number;
+    readonly spin?: number;
   };
   /** Bending multiplier for every vertex of the scene's cloth (see `ClothSpec.bendScale`). */
   readonly bendScale?: number;
@@ -305,6 +307,7 @@ window.harness = {
         halfLength,
         radius,
         angle,
+        spin = 0,
       } = turningCapsule!;
       const a = (angle * f) / frames;
       const [dx, dz] = [halfLength * Math.cos(a), -halfLength * Math.sin(a)];
@@ -314,6 +317,7 @@ window.harness = {
         b: [x + dx, y, z + dz],
         radius,
         friction: 1,
+        spin: (spin * f) / frames,
       };
     };
     const handles = new Map<typeof cpu | typeof gpu, ColliderHandle>();
