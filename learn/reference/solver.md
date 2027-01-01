@@ -140,8 +140,8 @@ One thread per vertex, each writing only itself:
    $\mathbf{x}_a$ (its nearest pin along the mesh, found at load by multi-source Dijkstra) than
    $L = d(1+s)$, with $d$ the rest path length and $s$ the slack, move it to distance $L$ along
    $\mathbf{x} - \mathbf{x}_a$.
-2. **Sleep**: within 30 cm of a grab that has kept still, once few vertices there are in a crossing, a vertex
-   goes only a share of its way from the substep's start, 2% near the hand. See
+2. **Sleep**: within 30 cm of a grab, once it, the colliders and the pins have kept still and few vertices
+   there are in a crossing, a vertex goes only a share of its way from the substep's start, 2% near the hand. See
    [Self-collision](../guide/self-collision#cloth-asleep-in-the-hand).
 3. **Colliders** (planes, spheres, capsules), each in turn: with signed distance $d$ and normal
    $\mathbf{n}$ at the nearest surface point, push $\delta = t - d$ out if positive ($t$ the cloth's

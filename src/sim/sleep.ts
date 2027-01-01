@@ -4,7 +4,8 @@
  * long as the hand holds them there. Real cloth has thickness and friction inside the fold, and lies
  * still. So once untangling has done its work (few vertices near the hand are in a crossing), the
  * cloth around the hand falls asleep: each substep, a vertex goes only {@link SLEEP_MOBILITY} of the
- * way it would. Colliders still push it in full. It wakes as soon as the hand moves or lets go.
+ * way it would. Colliders still push it in full. It wakes as soon as the hand moves or lets go, and
+ * stays awake while a collider or a pin moves: the cloth has to follow the body under it.
  */
 
 /** How far from the grab's target cloth falls asleep, meters: in full up to half, then fading out. */
@@ -16,7 +17,10 @@ export const SLEEP_MOBILITY = 0.02;
 /** How many substeps falling asleep takes. */
 export const SLEEP_RAMP = 120;
 
-/** A grab keeps still while its target stays within this distance, meters (fingers tremble). */
+/**
+ * A hand keeps still while the grab's target stays within this distance, meters (fingers tremble), and
+ * so do every collider and every pin.
+ */
 export const SLEEP_STILL_REACH = 0.02;
 
 /** How long the target must have kept still before the cloth may fall asleep, seconds. */

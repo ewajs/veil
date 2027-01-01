@@ -99,6 +99,19 @@ export interface ColliderMotion {
   readonly to: ResolvedCollider;
 }
 
+/**
+ * About how far a collider's surface moved between two poses, meters: the most its points did, plus
+ * its turn about its own axis. For a plane, a turn counts as if seen from 1 m away.
+ */
+export function colliderTravel(from: ResolvedCollider, to: ResolvedCollider): number {
+  const moved = (p: Vec3, q: Vec3) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+  return (
+    Math.max(moved(from.a, to.a), moved(from.b, to.b)) +
+    Math.abs(to.radius - from.radius) +
+    Math.abs(to.spin - from.spin) * to.radius
+  );
+}
+
 /** Packs up to {@link MAX_COLLIDERS} colliders into `COLLIDER_FLOATS` floats each. */
 export function packColliders(colliders: readonly ColliderMotion[]): Float32Array<ArrayBuffer> {
   const data = new Float32Array(COLLIDER_FLOATS * MAX_COLLIDERS);

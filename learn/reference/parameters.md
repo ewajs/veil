@@ -83,7 +83,7 @@ Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 | `UNTANGLE_SLIDE`        | 0.3   | how strongly a stuck vertex slides its crossing down, next to the curvature                 |
 | `UNTANGLE_SLIDE_TIME`   | 1.5 s | for how long after a grab is let go it does                                                 |
 | `UNTANGLE_PRESSED_HOP`  | 30    | what being pressed loses from one layer (or edge) to the next, substeps                     |
-| `SLEEP_AFTER`           | 0.5 s | how long a grab must keep still for the cloth near it to fall asleep (`src/sim/sleep.ts`) … |
+| `SLEEP_AFTER`           | 0.5 s | how long the hand, bodies and pins must be still before cloth sleeps (`src/sim/sleep.ts`) … |
 | `SLEEP_STILL_REACH`     | 2 cm  | … within this distance                                                                      |
 | `SLEEP_TANGLED`         | 4     | vertices near the hand that may still be in a crossing when it does …                       |
 | `SLEEP_TANGLED_LATE`    | 40    | … and after `SLEEP_TANGLED_TIME` = 4 s, rising evenly                                       |
