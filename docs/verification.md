@@ -3,6 +3,31 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Awake while the body moves (Jan 1, 2027)
+
+Sleep (the entry below, c8fcd75) broke garments held by a still hand on a body that sways: the sleeping cloth
+stayed with the hand, the body turned away, and its arms went out through the sleeves within 1.5 s. Cloth found
+it; I had only tried sleep on bodies that stand still. Now a collider or a pin that moves more than 2 cm wakes the
+cloth, as the hand does.
+
+Cloth's garments on its swaying mannequin, recorded from its page (every collider and pin, every
+frame) and replayed here, pulled up 15–19 cm and held still; 3 start times each, M1 Pro, Chrome, on the GPU:
+
+| Worst of each run                              |         61d6d4e |            c8fcd75 |           After |
+| ---------------------------------------------- | --------------: | -----------------: | --------------: |
+| T-shirt, hem: crossings in the last 4 s held   | 159 / 451 / 527 |   555 / 1051 / 261 | 159 / 451 / 527 |
+| Hoodie, hem                                    | 137 / 422 / 522 |  2053 / 1676 / 401 | 137 / 422 / 522 |
+| Shirt, hem                                     | 169 / 327 / 506 |   978 / 1674 / 856 | 169 / 327 / 506 |
+| Shirt, back                                    | 368 / 559 / 684 | 1982 / 2050 / 1493 | 368 / 559 / 684 |
+| Longest edge while held, times its rest length |            4–10 |              10–29 |            4–10 |
+| … 3 s after letting go                         |         1.2–4.5 |            2.9–6.9 |         1.2–4.7 |
+
+While held, all 12 runs are the same as on 61d6d4e to the last crossing, which had no sleep: nothing falls asleep.
+
+**What this leaves.** On a body that sways, held cloth shakes as it did on 61d6d4e, and the hold itself
+still isn't good: hundreds of crossings at the end of each sway, and edges stretched several times their
+length. Where the body stands still, nothing changes.
+
 ## Cloth asleep in a still hand (Jan 1, 2027)
 
 The entry below (8da6d80) made held cloth calm and broke two things, which Cloth measured the same day: held

@@ -3,7 +3,12 @@ import { buildGrabPatch, type GrabPatch } from '../model/grabPatch';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
 import { sleepLimit, SLEEP_STILL_REACH } from '../sim/sleep';
 import { UNTANGLE_SLIDE_TIME } from '../sim/untangle';
-import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
+import {
+  colliderTravel,
+  packColliders,
+  resolveCollider,
+  type ResolvedCollider,
+} from '../sim/colliders';
 import { packMovingPins, type PinMotion } from '../sim/pins';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
 import {
@@ -49,6 +54,8 @@ interface ClothEntry {
   readonly model: ClothModel;
   /** Where its pins are at both ends of the coming frame. */
   readonly pins: PinMotion;
+  /** Where its pins were the last time one moved for good (see `SLEEP_STILL_REACH`). */
+  readonly pinsRested: Float32Array;
 }
 
 /** A cloth's pins at rest. */
@@ -64,6 +71,8 @@ interface ColliderEntry {
   from: ResolvedCollider;
   /** Pose at its end. */
   to: ResolvedCollider;
+  /** Pose the last time it moved for good (see `SLEEP_STILL_REACH`). */
+  rested: ResolvedCollider;
 }
 
 /** The vertex being dragged, if any. */
@@ -81,7 +90,7 @@ interface Grab {
   captured: boolean;
   /** The target at the last time it moved for good (see `SLEEP_STILL_REACH`), … */
   restedAt: Vec3;
-  /** … and how long it has stayed there, seconds of simulated time. */
+  /** … and how long it has stayed there, no body moving either, seconds of simulated time. */
   restedFor: number;
 }
 
@@ -160,7 +169,13 @@ export abstract class WorldCore {
    */
   addCloth(spec: ClothSpec): ClothHandle {
     const model = buildClothModel(spec);
-    const entry: ClothEntry = { handle: { id: this.#nextId++ }, model, pins: restPins(model) };
+    const pins = restPins(model);
+    const entry: ClothEntry = {
+      handle: { id: this.#nextId++ },
+      model,
+      pins,
+      pinsRested: pins.to.slice(),
+    };
     this.#relayout([...this.#cloths, entry]);
     return entry.handle;
   }
@@ -230,7 +245,7 @@ export abstract class WorldCore {
     }
     const pose = resolveCollider(spec);
     const handle = { colliderId: this.#nextColliderId++ };
-    this.#colliders.push({ handle, from: pose, to: pose });
+    this.#colliders.push({ handle, from: pose, to: pose, rested: pose });
     return handle;
   }
 
@@ -251,6 +266,8 @@ export abstract class WorldCore {
   /** Removes a collider. Unknown handles are ignored. */
   removeCollider(collider: ColliderHandle): void {
     this.#colliders = this.#colliders.filter((e) => e.handle.colliderId !== collider.colliderId);
+    // What lay on it has to fall.
+    if (this.#grab) this.#grab.restedFor = 0;
   }
 
   /**
@@ -342,10 +359,7 @@ export abstract class WorldCore {
     const plan = planSubsteps(frameDt, substepDt, maxFrameDt, this.substepLimit(frameDt));
     if (plan.count === 0 || this.#cloths.length === 0) return;
     const g = this.#grab;
-    if (g && Math.hypot(...g.to.map((x, k) => x - g.restedAt[k])) > SLEEP_STILL_REACH) {
-      g.restedAt = g.to;
-      g.restedFor = 0;
-    }
+    if (g && this.#stirred(g)) g.restedFor = 0;
     this.simulate(plan);
     this.time += plan.count * plan.dt;
     for (const c of this.#colliders) c.from = c.to;
@@ -355,6 +369,34 @@ export abstract class WorldCore {
       g.captured = true;
       g.restedFor += plan.count * plan.dt;
     }
+  }
+
+  /**
+   * Whether the hand, a collider or a pin has moved more than {@link SLEEP_STILL_REACH} since it last
+   * did. Near or far: a body turns as one, and takes the whole garment with it.
+   */
+  #stirred(g: Grab): boolean {
+    const far = (p: ArrayLike<number>, q: ArrayLike<number>, o = 0) =>
+      Math.hypot(p[o] - q[o], p[o + 1] - q[o + 1], p[o + 2] - q[o + 2]) > SLEEP_STILL_REACH;
+    let stirred = false;
+    if (far(g.to, g.restedAt)) {
+      g.restedAt = g.to;
+      stirred = true;
+    }
+    for (const c of this.#colliders) {
+      if (colliderTravel(c.rested, c.to) <= SLEEP_STILL_REACH) continue;
+      c.rested = c.to;
+      stirred = true;
+    }
+    for (const { pins, pinsRested } of this.#cloths) {
+      for (let o = 0; o < pinsRested.length; o += 3) {
+        if (!far(pins.to, pinsRested, o)) continue;
+        pinsRested.set(pins.to);
+        stirred = true;
+        break;
+      }
+    }
+    return stirred;
   }
 
   /** The most substeps a frame of `frameDt` seconds may take. */

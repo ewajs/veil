@@ -159,8 +159,9 @@ Between 15 and 30 cm the effect fades to nothing, so the rest of the garment han
 never come in order, it settles for a little less every moment, and after five seconds it sleeps as it is.
 
 Three things keep it honest. A body still pushes sleeping cloth out of its way at full strength. The cloth
-wakes the moment the hand moves more than 2 cm or lets go. And cloth with nothing crossed never falls
-asleep: it isn't shaking, and it should still answer the wind.
+wakes the moment the hand moves more than 2 cm or lets go, or the body under it does: sleeping cloth stays with
+the hand, so a body that turned away would pull its arms out through the sleeves. And cloth with nothing crossed
+never falls asleep: it isn't shaking, and it should still answer the wind.
 
 ### Crossings sewn in
 
@@ -321,8 +322,9 @@ is part of, each a vertex and a triangle, $i$ over their four vertices (`UNTANGL
 uses the candidates, not the contacts, so layers a few millimeters apart count too. A vertex that isn't
 pressed any more counts down to 0 in at most half a second.
 
-**Sleep.** Let $\mathbf{h}$ be a grab's target, $\theta$ how long it has stayed within `SLEEP_STILL_REACH` = 2 cm,
-and $m$ the number of vertices within $R$ = `SLEEP_REACH` = 30 cm of $\mathbf{h}$ marked by untangling. The cloth
+**Sleep.** Let $\mathbf{h}$ be a grab's target, $\theta$ how long it, every collider and every
+pin have stayed within `SLEEP_STILL_REACH` = 2 cm, and $m$ the number of vertices within $R$ = `SLEEP_REACH` =
+30 cm of $\mathbf{h}$ marked by untangling. The cloth
 falls asleep in the first substep with $0 < m \le M(\theta)$, where $M$ rises linearly from 4 at $\theta$ =
 0.5 s to 40 at 4 s and is unlimited from 5 s on; $m$ no longer matters after that. After $n$ substeps of sleep,
 a vertex at distance $d$ from $\mathbf{h}$ that the grab doesn't hold goes the share

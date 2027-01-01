@@ -97,6 +97,36 @@ describe('a hand', () => {
     expect(after(SLEEP_AFTER + 0.1, () => x)).toBe(false);
   });
 
+  it('keeps cloth awake while the body or a pin moves', () => {
+    const world = new Probe();
+    const grid = createGrid({ width: 0.1, height: 0.1, columns: 1, rows: 1 });
+    const cloth = world.addCloth({ ...grid, pinned: Uint32Array.of(2) });
+    const pin = grid.positions.slice(6, 9);
+    const at = (x: number, spin = 0) =>
+      ({ kind: 'capsule', a: [5 + x, 0, 0], b: [5 + x, 1, 0], radius: 0.1, spin }) as const;
+    const body = world.addCollider(at(0));
+    world.grab(cloth, 0, [0, 0, 0]);
+    /** Calls `move` before each 1/60 s frame for `seconds`; whether cloth is awake at the end. */
+    const after = (seconds: number, move: (t: number) => void) => {
+      for (let f = 1; f <= 60 * seconds; f++) {
+        move(f / 60);
+        world.step(1 / 60);
+      }
+      return world.awake;
+    };
+    const rest = SLEEP_AFTER + 0.1;
+    expect(after(1, (t) => world.updateCollider(body, at(0.01 * Math.sin(9 * t))))).toBe(false); // idles
+    expect(after(1, (t) => world.updateCollider(body, at(0.2 * t)))).toBe(true);
+    expect(after(rest, () => undefined)).toBe(false);
+    expect(after(1, (t) => world.updateCollider(body, at(0.2, 2 * t)))).toBe(true);
+    expect(after(rest, () => undefined)).toBe(false);
+    const pinAt = (t: number) => Float32Array.of(pin[0] + 0.2 * t, pin[1], pin[2]);
+    expect(after(1, (t) => world.updatePins(cloth, pinAt(t)))).toBe(true);
+    expect(after(rest, () => undefined)).toBe(false);
+    world.removeCollider(body);
+    expect(world.awake).toBe(true);
+  });
+
   it('lets stuck crossings slide down only for a while after it lets go', () => {
     const { world, cloth } = scene();
     expect(world.slides).toBe(false);

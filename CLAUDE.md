@@ -163,7 +163,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
 - **Cloth bunched in a still hand falls asleep** (Jan 1, 2027; `src/sim/sleep.ts`): untangling works at full
   strength until few vertices near the hand are in a crossing (the limit rises with time), then the cloth
   within 15 cm moves 2 % of its way per substep, fading out at 30; before the colliders, which still push in
-  full. It wakes when the hand moves 2 cm or lets go; cloth with no crossing never sleeps (it must answer the
+  full. It wakes when the hand, any collider or any pin moves 2 cm, or the hand lets go (asleep on a
+  swaying body, arms went out through the sleeves); cloth with no crossing never sleeps (it must answer the
   wind). Resting untangling around the hand instead (#26, #28) was calm but froze crossings where everyone
   looks: held satin poked through itself. Sleeping sooner does too (3 of 8 maxis and slips). Gentler
   pushes and damping were neither calm nor clean. **Judge it by pictures**: counts under ~60 crossing edges
