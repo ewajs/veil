@@ -11,7 +11,7 @@ import {
   selfCollisionPushes,
   type SelfCandidates,
 } from '../sim/selfCollision';
-import { untangleDeltas } from '../sim/untangle';
+import { untangleDeltas, untangleSlide } from '../sim/untangle';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import {
@@ -163,7 +163,14 @@ export class CpuWorld extends WorldCore {
       if (self) {
         const { pos, prev } = this.#state;
         if (this.options.untangle) {
-          untangleDeltas(pos, this.layout, self.candidates, SELF_CANDIDATES + 1, this.#selfDelta);
+          untangleDeltas(
+            pos,
+            this.layout,
+            self.candidates,
+            SELF_CANDIDATES + 1,
+            this.#selfDelta,
+            untangleSlide(params.gravity, params.grab !== null && !params.grab.grips),
+          );
         } else {
           this.#selfDelta.fill(0);
         }
@@ -178,7 +185,9 @@ export class CpuWorld extends WorldCore {
         );
       }
       // After the solve, before the leash and the colliders, which win over the hand.
-      if (params.grab) pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets);
+      if (params.grab) {
+        pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets, this.#selfDelta);
+      }
       constrainVertices(
         this.#state,
         this.layout,

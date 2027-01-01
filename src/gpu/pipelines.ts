@@ -16,6 +16,7 @@ import {
 import {
   UNTANGLE_AGE_UNIT,
   UNTANGLE_HELD,
+  UNTANGLE_HELD_MOVING,
   UNTANGLE_HOLD,
   UNTANGLE_MIN_CURVATURE,
   UNTANGLE_PATIENCE,
@@ -23,6 +24,7 @@ import {
   UNTANGLE_PRESSED,
   UNTANGLE_PRESSED_HOP,
   UNTANGLE_PRESSED_UP,
+  UNTANGLE_SLIDE,
   UNTANGLE_STEP,
 } from '../sim/untangle';
 import { GRAB_PATCH_TIME, HELD_SHARE } from '../model/grabPatch';
@@ -155,7 +157,7 @@ export const KERNELS = {
   grabPatch: {
     label: 'grabPatch',
     source: grabPatch,
-    bindings: ['params', 'storage', 'read-only-storage', 'read-only-storage', 'storage'],
+    bindings: ['params', 'storage', 'read-only-storage', 'read-only-storage', 'storage', 'storage'],
   },
   velocities: {
     label: 'velocities',
@@ -302,9 +304,11 @@ function generatedHeader(): string {
     `const UNTANGLE_AGE_UNIT = ${UNTANGLE_AGE_UNIT}u;`,
     `const UNTANGLE_PRESSED: i32 = ${UNTANGLE_PRESSED};`,
     `const UNTANGLE_HELD: f32 = ${f32(UNTANGLE_HELD)};`,
+    `const UNTANGLE_HELD_MOVING: f32 = ${f32(UNTANGLE_HELD_MOVING)};`,
     `const UNTANGLE_PRESSED_HOP: i32 = ${UNTANGLE_PRESSED_HOP};`,
     `const UNTANGLE_PRESSED_UP: f32 = ${f32(UNTANGLE_PRESSED_UP)};`,
     `const HELD_SHARE: f32 = ${f32(HELD_SHARE)};`,
+    `const UNTANGLE_SLIDE: f32 = ${f32(UNTANGLE_SLIDE)};`,
     `const UNTANGLE_MIN_CURVATURE: f32 = ${f32(UNTANGLE_MIN_CURVATURE)};`,
     `const UNTANGLE_PLANE_TOLERANCE: f32 = ${f32(UNTANGLE_PLANE_TOLERANCE)};`,
     `fn gustSum(phase: f32) -> f32 { return ${gust}; }`,

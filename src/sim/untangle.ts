@@ -14,11 +14,12 @@
  * two threads write one vertex).
  *
  * It needs room to pull the layers apart. Where cloth is **pressed**, lying on the floor or bunched in
- * a hand, there is none: weight or the hand puts back every crossing it undoes, and its pushes only
+ * a hand that keeps still, there is none: weight or the hand puts back every crossing it undoes, and its pushes only
  * keep the cloth shaking. So it rests there (see {@link UNTANGLE_PRESSED}), and starts again once the
  * cloth is lifted or let go.
  */
 import type { WorldLayout } from '../model/layout';
+import type { Vec3 } from '../types';
 
 /** How far a vertex involved in a crossing moves per substep to undo it, meters (0.6 m/s at 600 Hz). */
 export const UNTANGLE_STEP = 0.001;
@@ -46,12 +47,23 @@ export const UNTANGLE_HOLD = 10;
 export const UNTANGLE_PRESSED = 300;
 
 /**
- * The same for a vertex a grab holds: about 3 layers or edges from the hand. Only if it wasn't pressed
- * already when the grab took it. A cloth picked up from a heap brings its tangles along; if the part
- * near the hand rested, the tangles that reach out of it could never close, and untangling would push
- * at them forever. The half tells it from the whole numbers counted down since the floor.
+ * The same for a vertex held by a grab that keeps still: as on the floor. The half tells it from the
+ * whole numbers counted down since the floor.
+ *
+ * While the hand moves, it presses nothing: the layers it drags over each other have room, and would
+ * pile up crossings. And a grab that took cloth already pressed never presses: a cloth picked up from
+ * a heap brings its tangles along, and those that reached out of the resting part could never close.
  */
-export const UNTANGLE_HELD = 120.5;
+export const UNTANGLE_HELD = 300.5;
+
+/** A held vertex that presses nothing around it rests itself: this, or 1 if taken out of a heap. */
+export const UNTANGLE_HELD_MOVING = 0.5;
+
+/** A grab keeps still once its target has stayed this long, seconds, … */
+export const UNTANGLE_GRIP_TIME = 0.25;
+
+/** … within this distance, meters (a finger on a screen trembles). */
+export const UNTANGLE_GRIP_REACH = 0.02;
 
 /** What being pressed loses from a layer to the next, substeps (see {@link UNTANGLE_PRESSED}). */
 export const UNTANGLE_PRESSED_HOP = 30;
@@ -72,6 +84,16 @@ export const UNTANGLE_AGE_UNIT = 16;
  * the neighbors in the same smooth sheet, which lie in the plane give or take rounding.
  */
 export const UNTANGLE_PLANE_TOLERANCE = 1e-6;
+
+/**
+ * How strongly a stuck vertex ({@link UNTANGLE_PATIENCE}) also slides its crossing down, along gravity,
+ * next to the contour's curvature (0 where it is straight, up to 2 where it doubles back). A narrow
+ * pleat that lies to one side above and to the other below swaps its layers along a nearly straight
+ * line, which gives no way to go: that knot wandered up and down for seconds. Sliding down, it leaves
+ * at the hem. Only for stuck vertices: for every crossing, it makes tangles worse. And not while a hand
+ * moves the cloth, which it then drags into more crossings.
+ */
+export const UNTANGLE_SLIDE = 0.3;
 
 /** Below this length the contour's curvature `g` gives no direction (a straight stretch). */
 export const UNTANGLE_MIN_CURVATURE = 1e-3;
@@ -137,7 +159,8 @@ export function pierce(
 /**
  * Which way edge `a–b` should move along the normal of the triangle it pierces (see the module's
  * comment): +1, −1, or 0 where the contour is straight. `g` sums, over the edge's adjacent
- * triangles, the unit vector from where each crosses the triangle's plane to the piercing point.
+ * triangles, the unit vector from where each crosses the triangle's plane to the piercing point, less
+ * `slide`, a way to go besides ({@link UNTANGLE_SLIDE}).
  */
 export function untangleSign(
   pos: Float32Array,
@@ -145,15 +168,16 @@ export function untangleSign(
   a: number,
   b: number,
   hit: Piercing,
+  slide: Vec3,
 ): number {
   const { triangles, vertexTriangleStart, vertexTriangles } = layout;
   const { n, p, da, db } = hit;
   // A point on the plane: the piercing point itself.
   const dist = (v: number) =>
     (at(pos, v, 0) - p[0]) * n[0] + (at(pos, v, 1) - p[1]) * n[1] + (at(pos, v, 2) - p[2]) * n[2];
-  let gx = 0;
-  let gy = 0;
-  let gz = 0;
+  let gx = -slide[0];
+  let gy = -slide[1];
+  let gz = -slide[2];
   for (let k = vertexTriangleStart[a]; k < vertexTriangleStart[a + 1]; k++) {
     const t = vertexTriangles[k];
     const corners = [triangles[4 * t], triangles[4 * t + 1], triangles[4 * t + 2]];
@@ -240,6 +264,8 @@ function distancesTo(
  * other's plane (the own triangle by more than {@link UNTANGLE_PLANE_TOLERANCE}): otherwise no edge
  * of either pierces the other, or only within rounding. An
  * inner edge belongs to two triangles and is met from both: each counts half.
+ *
+ * @param slide A way to slide the crossings besides, {@link UNTANGLE_SLIDE} long for a stuck vertex.
  */
 export function untangleVertex(
   pos: Float32Array,
@@ -248,6 +274,7 @@ export function untangleVertex(
   stride: number,
   v: number,
   out: number[],
+  slide: Vec3,
 ): number {
   const { triangles, vertexTriangleStart, vertexTriangles, triangleBoundary, restTangled } = layout;
   const count = candidates[stride * v];
@@ -324,7 +351,7 @@ export function untangleVertex(
         // A crossing with a vertex of one the rest shape is sewn with: leave it to the sewn shape.
         if (restTangled[a] || restTangled[b] || restTangled[tri[0]]) continue;
         if (restTangled[tri[1]] || restTangled[tri[2]]) continue;
-        const sign = untangleSign(pos, layout, a, b, hit);
+        const sign = untangleSign(pos, layout, a, b, hit, slide);
         if (sign === 0) continue;
         const weight = (triangleBoundary[q < 3 ? t : ct] >> e) & 1 ? 1 : 0.5;
         add((q < 3 ? weight : -weight) * sign, hit.n);
@@ -342,6 +369,13 @@ export function untangleVertex(
 }
 
 const push = [0, 0, 0];
+const NO_SLIDE: Vec3 = [0, 0, 0];
+
+/** The way stuck vertices slide their crossings ({@link UNTANGLE_SLIDE}); `moving`: a hand moves the cloth. */
+export function untangleSlide([x, y, z]: Vec3, moving: boolean): Vec3 {
+  const s = moving ? 0 : UNTANGLE_SLIDE / Math.max(Math.hypot(x, y, z), 1e-6);
+  return [s * x, s * y, s * z];
+}
 
 /**
  * Every vertex's untangling push for this substep (`untangle.wgsl`), into `delta` (`[dx, dy, dz,
@@ -349,7 +383,8 @@ const push = [0, 0, 0];
  * 0). `delta` must come in as
  * the last substep left it: a vertex stuck in a crossing for {@link UNTANGLE_PATIENCE} substeps
  * keeps each push for {@link UNTANGLE_HOLD} of them ({@link UNTANGLE_AGE_UNIT} says how `w` counts
- * both). Self-collision (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
+ * both) and slides its crossing by `slide` ({@link untangleSlide}). Self-collision
+ * (`selfCollisionPushes`) runs next and leaves the marked vertices alone.
  */
 export function untangleDeltas(
   pos: Float32Array,
@@ -357,6 +392,7 @@ export function untangleDeltas(
   candidates: Uint32Array,
   stride: number,
   delta: Float32Array,
+  slide: Vec3 = NO_SLIDE,
 ): void {
   for (let v = 0; v < layout.vertexCount; v++) {
     const mark = delta[4 * v + 3];
@@ -370,9 +406,12 @@ export function untangleDeltas(
       continue;
     }
     delta.fill(0, 4 * v, 4 * v + 4);
-    if (!free || untangleVertex(pos, layout, candidates, stride, v, push) === 0) continue;
+    if (!free) continue;
+    const before = Math.min(Math.floor(mark / UNTANGLE_AGE_UNIT), UNTANGLE_PATIENCE);
+    const way = before === UNTANGLE_PATIENCE ? slide : NO_SLIDE;
+    if (untangleVertex(pos, layout, candidates, stride, v, push, way) === 0) continue;
     delta.set(push, 4 * v);
-    const age = Math.min(Math.floor(mark / UNTANGLE_AGE_UNIT), UNTANGLE_PATIENCE) + 1;
+    const age = before + 1;
     const hold = age > UNTANGLE_PATIENCE ? UNTANGLE_HOLD : 1;
     delta[4 * v + 3] = UNTANGLE_AGE_UNIT * age + hold;
   }
@@ -381,20 +420,23 @@ export function untangleDeltas(
 /**
  * How pressed vertex `i` is after this substep, into its `w` in `delta` (part of `collide.wgsl`, last
  * of the vertex's constraints). A pressed vertex stops untangling. If a grab holds it, it is
- * {@link UNTANGLE_HELD}, or 1 if it was already pressed when the grab took it: it rests, but passes
- * nothing on. Else it is the most of {@link UNTANGLE_PRESSED} if it `lies` on a plane, what its
- * neighbors `passed` on, and what it had less one.
+ * {@link UNTANGLE_HELD} if the grab `grips` (keeps still), else {@link UNTANGLE_HELD_MOVING}; or 1 if it
+ * was already pressed when the grab took it. Those two pass nothing on. Else it is the most of
+ * {@link UNTANGLE_PRESSED} if it `lies` on a plane, what its neighbors `passed` on, and what it had less
+ * one.
  */
 export function pressVertex(
   delta: Float32Array,
   i: number,
   held: boolean,
+  grips: boolean,
   lies: boolean,
   passed: number,
 ): void {
   const w = delta[4 * i + 3];
   if (held) {
-    delta[4 * i + 3] = w < 0 && w !== -UNTANGLE_HELD ? -1 : -UNTANGLE_HELD;
+    const taken = w <= -1 && w !== -UNTANGLE_HELD;
+    delta[4 * i + 3] = taken ? -1 : grips ? -UNTANGLE_HELD : -UNTANGLE_HELD_MOVING;
     return;
   }
   const pressed = Math.max(lies ? UNTANGLE_PRESSED : 0, passed, -w - 1);

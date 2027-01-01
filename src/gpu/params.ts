@@ -33,6 +33,8 @@ export interface ParamsValues {
   readonly grabPatchCount: number;
   /** Whether this substep takes the patch's offsets (its first after `grab`). */
   readonly grabCapture: boolean;
+  /** Whether the grab keeps still (see `UNTANGLE_HELD`). */
+  readonly grabGrips: boolean;
   /** Pins that move this frame (see `packMovingPins`). */
   readonly pinCount: number;
 }
@@ -68,4 +70,5 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   u[18] = v.grabPatchCount;
   u[19] = v.grabCapture ? 1 : 0;
   u[20] = v.pinCount;
+  u[21] = v.grabGrips ? 1 : 0;
 }

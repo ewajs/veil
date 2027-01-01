@@ -225,3 +225,18 @@ export function tangledSheets(cells = 15, size = 0.3): [ClothSpec, ClothSpec] {
   // The upper grid is shifted off the lower one, so no edge lines up with a vertex below it.
   return [make(0, TANGLE_HEIGHT, 0, 0), make(0.007, TANGLE_HEIGHT + 0.008, 0.004, 0.038)];
 }
+
+/**
+ * Two sheets that cut each other along a horizontal line, one vertical and one leaning forwards. A
+ * little wavy: a perfectly straight crossing gives untangling no way to push at all.
+ */
+export function sheetsCutStraight(): [ClothSpec, ClothSpec] {
+  const sheet = { width: 0.4, height: 0.2, columns: 16, rows: 8, center: [0, 0, 0] } as const;
+  const [upright, leaning] = [
+    createGrid(sheet),
+    createGrid({ ...sheet, center: [0.007, 0.004, 0] }),
+  ];
+  const p = leaning.positions;
+  for (let k = 0; k < p.length; k += 3) p[k + 2] = p[k + 1] - 0.003 + 0.002 * Math.sin(97 * p[k]);
+  return [upright, leaning];
+}

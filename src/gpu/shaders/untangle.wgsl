@@ -72,8 +72,8 @@ fn has(t: vec4<u32>, v: u32) -> bool {
 }
 
 // Which way edge a–b moves along the pierced triangle's normal: +1, −1 or 0. Twin of `untangleSign`.
-fn untangleSign(a: u32, b: u32, hit: Piercing) -> f32 {
-  var g = vec3<f32>(0.0);
+fn untangleSign(a: u32, b: u32, hit: Piercing, slide: vec3<f32>) -> f32 {
+  var g = -slide;
   for (var k = vertexTriangleStart[a]; k < vertexTriangleStart[a + 1u]; k++) {
     let t = triangles[vertexTriangles[k]];
     if (!has(t, b)) {
@@ -124,6 +124,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     selfDelta[v].w -= 1.0;
     return;
   }
+  // A stuck vertex also slides its crossing down, unless a hand moves the cloth (see UNTANGLE_SLIDE in
+  // src/sim/untangle.ts).
+  let slides = mark / UNTANGLE_AGE_UNIT >= UNTANGLE_PATIENCE
+    && (params.grabVertex == NONE || params.grabGrips != 0u);
+  let slide = select(0.0, UNTANGLE_SLIDE, slides) * params.gravity / max(length(params.gravity), 1e-6);
   selfDelta[v] = vec4<f32>(0.0);
   let base = (SELF_CANDIDATES + 1u) * v;
   let count = candidates[base];
@@ -208,7 +213,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         if ((restTangled[a] | restTangled[b] | restTangled[tri.x] | restTangled[tri.y] | restTangled[tri.z]) != 0u) {
           continue;
         }
-        let s = untangleSign(a, b, hit);
+        let s = untangleSign(a, b, hit, slide);
         if (s == 0.0) {
           continue;
         }

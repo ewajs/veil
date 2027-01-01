@@ -112,6 +112,15 @@ apart, each on its own side. Points that only brush through another layer seldom
 shouldn't get the long push: when every crossing got it, a skirt in the wind poked through itself
 several times more.
 
+One kind of tangle has no way out of its own. Picture a narrow pleat that lies folded to the left higher
+up and to the right lower down. Somewhere between, its layers have to swap sides, and they do it by
+passing through each other along a line that is almost straight. Shortening a line tells you which way to
+go where it bends. Where it's straight, neither way is shorter, so the knot wandered up and down the
+cloth for seconds, shaking it. So points that are stuck also lean **downwards**: where the line bends, the
+bend decides, and where it doesn't, the knot slides down until it leaves at the hem. In 18 knots caught
+in the act, the wait went from about five seconds to half a second. Only stuck points lean. When all of
+them did, tangles got worse.
+
 ### Where untangling must rest
 
 Pulling layers apart takes room. In a heap on the floor there is none: the weight above presses every
@@ -121,8 +130,8 @@ fold. A cloth dropped on the floor used to shake for seconds, with nothing movin
 itself; a cloth bunched up in a hand did the same.
 
 So untangling rests where the cloth is **pressed**. A point that lies on the floor is pressed, and so
-is one held by a hand (with one exception, below). Layers that nearly touch tell each other, so the news climbs through the heap,
-a little weaker from each layer to the next, and dies out about ten layers up, or three from a hand.
+is one held by a hand that keeps still (with one exception, below). Layers that nearly touch tell each other, so the news climbs through the heap,
+a little weaker from each layer to the next, and dies out about ten layers away.
 Pressed points still collide and rub; they just stop trying to come undone. Now a dropped cloth lands and lies still
 within a second.
 
@@ -133,7 +142,12 @@ That is where the exception comes in. A tangle comes undone by shortening the li
 each other until it's gone. If part of that line lies in cloth that rests, it can never go, and the part
 that doesn't rest is pushed forever: the motor again. A cloth picked up from a heap brings many tangles
 along, and some would always reach into the hand's grip. So a hand that takes hold of cloth that is
-already pressed doesn't press what is around it, and everything can come undone.
+already pressed, even in part, doesn't press what is around it, and everything can come undone.
+
+A hand that **moves** presses nothing. While it drags layers over each other there is room, and the
+crossings it makes have to come undone right away, or they pile up: held chiffon, which creases easily,
+ended full of them when they weren't. Once the hand has stayed within 2 cm for a quarter of a second, it
+presses. Stuck points don't lean downwards while it moves, either.
 
 ### Crossings sewn in
 
@@ -269,7 +283,9 @@ s\,\mathbf{n}, \qquad s = \operatorname{sign}\big((\mathbf{g}\cdot\mathbf{e})(\m
 $$
 
 and $T$'s corners along $-s\,\mathbf{n}$ (no direction where $|\mathbf{g}| < 10^{-3}$, a straight
-contour). Each vertex sums the directions of the crossings it takes part in (as an end of the
+contour). For a stuck vertex (below), $\mathbf{g}$ is replaced by $\mathbf{g} - \sigma\,\hat{\mathbf{G}}$, with
+$\hat{\mathbf{G}}$ the direction of gravity and $\sigma$ = `UNTANGLE_SLIDE` = 0.3, unless a grab is moving:
+$|\mathbf{g}|$ goes from 0 on a straight contour to 2 where it doubles back. Each vertex sums the directions of the crossings it takes part in (as an end of the
 edge, from its own edges against its candidate triangles; as a corner, from its candidate triangles'
 edges against its own triangles, an inner edge counting half since both its triangles may be
 candidates), and moves $h_u = 1\text{ mm}$ along the sum's direction. Every vertex that takes part
@@ -289,8 +305,9 @@ where $s$ is `UNTANGLE_PRESSED` = 300 if the vertex lies on a plane whose normal
 0.5), else 0; and $c$ runs over the candidate pairs the vertex
 is part of, each a vertex and a triangle, $i$ over their four vertices (`UNTANGLE_PRESSED_HOP` = 30). It
 uses the candidates, not the contacts, so layers a few millimeters apart count too. A vertex held by a
-grab has $p$ = `UNTANGLE_HELD` = 120.5 for as long as it is held; or, if it was already pressed when the grab took
-it, $p = 1$, which passes nothing on. A vertex that isn't
+grab has $p$ = `UNTANGLE_HELD` = 300.5 once the grab's target has stayed within `UNTANGLE_GRIP_REACH` = 2 cm
+for `UNTANGLE_GRIP_TIME` = 0.25 s, and $p$ = `UNTANGLE_HELD_MOVING` = 0.5 until then; or, if any vertex the
+grab took was already pressed, $p = 1$. Those last two pass nothing on. A vertex that isn't
 pressed any more counts down to 0 in at most half a second.
 
 This is intersection contour minimization (Volino & Magnenat-Thalmann 2006) in a simplified,

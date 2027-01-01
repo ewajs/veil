@@ -21,9 +21,10 @@ struct Params {
   grabCapture: u32,
   // Pins that move this frame.
   pinCount: u32,
+  // Whether the grab keeps still, so the cloth bunched around it is pressed.
+  grabGrips: u32,
   _pad0: u32,
   _pad1: u32,
-  _pad2: u32,
 }
 
 // Marks "nothing grabbed" in `Params.grabVertex`, and "no anchor" in the vertex anchor list.

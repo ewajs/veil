@@ -67,22 +67,25 @@ measures at rest: use it for fabrics that should stretch under their weight, suc
 
 Fixed in `src/sim/selfCollision.ts`; the GPU kernels get the same values.
 
-| Constant                | Value | What it is                                                                  |
-| ----------------------- | ----- | --------------------------------------------------------------------------- |
-| `SELF_REFRESH_SUBSTEPS` | 5     | substeps between candidate searches (twice per 60 Hz frame)                 |
-| `SELF_MIN_MARGIN`       | 5 mm  | how far beyond the thickness a triangle is always a candidate               |
-| `SELF_MARGIN`           | 3 cm  | the most beyond the thickness the search looks (sets the grid's cell size)  |
-| `SELF_LOOKAHEAD`        | 1.5   | look-ahead, in multiples of how far two can close in before the next search |
-| `SELF_CANDIDATES`       | 32    | candidate triangles kept per vertex                                         |
-| `SELF_PER_LANE`         | 8     | candidates each of 32 GPU threads keeps of its share, before merging        |
-| `SELF_MAX_CORRECTION`   | 1 cm  | largest self-collision correction of a vertex in one substep                |
-| `UNTANGLE_STEP`         | 1 mm  | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
-| `UNTANGLE_PATIENCE`     | 20    | substeps in a row in a crossing after which a vertex counts as stuck        |
-| `UNTANGLE_HOLD`         | 10    | substeps a stuck vertex keeps each push for, contacts off                   |
-| `UNTANGLE_PRESSED`      | 300   | substeps a vertex that lay on the floor counts as pressed: no untangling    |
-| `UNTANGLE_HELD`         | 120.5 | the same for a vertex held by a grab, unless it was pressed when taken      |
-| `UNTANGLE_PRESSED_HOP`  | 30    | what being pressed loses from one layer (or edge) to the next, substeps     |
-| `SEAM_RINGS`            | 2     | crossings at rest this many edges apart or fewer count as a seam's, exempt  |
+| Constant                | Value  | What it is                                                                  |
+| ----------------------- | ------ | --------------------------------------------------------------------------- |
+| `SELF_REFRESH_SUBSTEPS` | 5      | substeps between candidate searches (twice per 60 Hz frame)                 |
+| `SELF_MIN_MARGIN`       | 5 mm   | how far beyond the thickness a triangle is always a candidate               |
+| `SELF_MARGIN`           | 3 cm   | the most beyond the thickness the search looks (sets the grid's cell size)  |
+| `SELF_LOOKAHEAD`        | 1.5    | look-ahead, in multiples of how far two can close in before the next search |
+| `SELF_CANDIDATES`       | 32     | candidate triangles kept per vertex                                         |
+| `SELF_PER_LANE`         | 8      | candidates each of 32 GPU threads keeps of its share, before merging        |
+| `SELF_MAX_CORRECTION`   | 1 cm   | largest self-collision correction of a vertex in one substep                |
+| `UNTANGLE_STEP`         | 1 mm   | how far a vertex of a crossing moves per substep (`src/sim/untangle.ts`)    |
+| `UNTANGLE_PATIENCE`     | 20     | substeps in a row in a crossing after which a vertex counts as stuck        |
+| `UNTANGLE_HOLD`         | 10     | substeps a stuck vertex keeps each push for, contacts off                   |
+| `UNTANGLE_PRESSED`      | 300    | substeps a vertex that lay on the floor counts as pressed: no untangling    |
+| `UNTANGLE_HELD`         | 300.5  | the same for a vertex held by a still grab, unless taken from a heap        |
+| `UNTANGLE_GRIP_TIME`    | 0.25 s | how long a grab's target must stay to count as still …                      |
+| `UNTANGLE_GRIP_REACH`   | 2 cm   | … within this distance                                                      |
+| `UNTANGLE_SLIDE`        | 0.3    | how strongly a stuck vertex slides its crossing down, next to the curvature |
+| `UNTANGLE_PRESSED_HOP`  | 30     | what being pressed loses from one layer (or edge) to the next, substeps     |
+| `SEAM_RINGS`            | 2      | crossings at rest this many edges apart or fewer count as a seam's, exempt  |
 
 Smaller substeps make stiff constraints converge better (less sag, stiffer bending on fine
 meshes) at a proportional cost. Extra bending passes help bending alone, at the cost of the bending
