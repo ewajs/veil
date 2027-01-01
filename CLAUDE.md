@@ -143,7 +143,8 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   free skirt then pokes through itself in gusts. Stuck vertices also **slide their crossing down**
   (Jan 1, 2027; `UNTANGLE_SLIDE` added to the contour's curvature): a pleat lying one way above and the
   other way below swaps its layers along a straight contour, which gives no direction, and shook for
-  seconds. Not for every crossing (tangles got worse), nor while a hand moves the cloth. Judge untangling changes over ≥ 16 variations per
+  seconds. Not for every crossing (tangles got worse), and only for 1.5 s after a grab is let go, when those
+  knots form: always on, it beat the tiny curvature of wide loops and pulled an XL tee's sleeve into its body. Judge untangling changes over ≥ 16 variations per
   scene, on ones not used for tuning: single runs range from 0 to 170 crossings. Its own pass because it needs the vertex→triangle lists
   too (WebGPU guarantees 8 storage buffers per stage). On by default, `untangle: false` in the world
   options. Only sees crossings within the candidate search's reach (a few cm). Crossings the rest
@@ -152,18 +153,21 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   stretch constraints, every substep (the gate's hoodie: GPU 5 → 14 ms, edges stretched 3×).
   Farther ones are mesh flaws (a collar through panels) and get undone.
   **It rests where cloth is pressed** (Dec 31, 2026; `pressVertex`): lying on a plane that faces up, or
-  around a grab that keeps still (2 cm, 0.25 s; `UNTANGLE_GRIP_*`), passed on between candidate pairs with a
-  loss per hop. Resting around a _moving_ hand let crossings pile up (held chiffon got worse: Cloth's
-  84 → 137 mm/s). There its
+  near cloth that does, passed on between candidate pairs with a loss per hop. There its
   additive pushes were a motor (a 1.2 m cloth dropped in a heap shook for seconds; with untangling off
   it is still within 1 s), and nothing gentler was both calm and good at garments: slower, speed-capped,
   velocity-free or damped pushes, giving up after a while, edge–edge contacts, damping the approach.
-  Tangles that straddle the edge of a resting region can't close and are pushed forever, so a grab that
-  takes any cloth already pressed (out of a heap; decided once for the whole patch) doesn't press what's around it. (When it did, lifted
-  cloths kept quivering at ~60 mm/s; resting everywhere, or nowhere, is calm.)
   The price: a heap keeps thousands of crossing pairs until it is lifted. Contacts alone let a heap
   cross itself (creases tighter than a triangle first, then along them), so test drops with a cloth
   of 2,000+ vertices, not only small heaps.
+- **Cloth bunched in a still hand falls asleep** (Jan 1, 2027; `src/sim/sleep.ts`): untangling works at full
+  strength until few vertices near the hand are in a crossing (the limit rises with time), then the cloth
+  within 15 cm moves 2 % of its way per substep, fading out at 30; before the colliders, which still push in
+  full. It wakes when the hand moves 2 cm or lets go; cloth with no crossing never sleeps (it must answer the
+  wind). Resting untangling around the hand instead (#26, #28) was calm but froze crossings where everyone
+  looks: held satin poked through itself. Sleeping sooner does too (3 of 8 maxis and slips). Gentler
+  pushes and damping were neither calm nor clean. **Judge it by pictures**: counts under ~60 crossing edges
+  can still look bad.
 - **Grab** sets the vertex's inverse mass to 0 and moves it along the target's path across the
   frame; velocities are computed for every vertex, so it flies on when released. Grabbing a pin moves
   the pin.

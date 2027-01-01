@@ -33,8 +33,8 @@ tests check that the two agree.
 | 6   | `selfCollide`       | one per vertex       | unmarked vertices: push it and its candidate triangles apart                                          |
 | 7   | `grabPatch`         | one per patch vertex | while a soft grab holds a patch: pull each towards the hand (see [Holding](../guide/holding))         |
 | 8   | `collide`           | one per vertex       | self-collision pushes, long-range attachment (held vertices give way in proportion),                  |
-|     |                     |                      | then colliders with friction, and whether the vertex is pressed                                       |
-| 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping                                                          |
+|     |                     |                      | sleep near a still hand, then colliders with friction, and whether the vertex is pressed              |
+| 9   | `velocities`        | one per vertex       | velocity from the displacement, with damping; one thread counts the substeps of sleep                 |
 
 ### Predict
 
@@ -124,9 +124,9 @@ candidate's edge passes through, moves 1 mm along the summed directions that sho
 where the two surfaces cut (a simplified intersection contour minimization, Volino &
 Magnenat-Thalmann 2006), and skips the contacts that substep, which would hold it on the side it
 went to. A vertex in a crossing for more than 20 substeps in a row keeps each move, contacts off, for
-10 substeps, so it ends clear of the other layer, and leans downwards where the contour is nearly straight
-and gives no direction (unless a grab is moving). It rests where the cloth is **pressed**: vertices lying on a plane
-that faces up (for 300 substeps after) or held by a grab that keeps still (unless it took cloth from a heap), and the layers near them, 30 substeps
+10 substeps, so it ends clear of the other layer; for 1.5 s after a grab is let go, it also leans downwards
+where the contour is nearly straight and gives no direction. It rests where the cloth is **pressed**: vertices
+lying on a plane that faces up (for 300 substeps after) and the layers near them, 30 substeps
 less from each to the next. Crossings the rest shape already has within two edges of their triangle (at seams where
 pieces meet) are left alone. See [Self-collision](../guide/self-collision#untangling).
 
@@ -140,7 +140,10 @@ One thread per vertex, each writing only itself:
    $\mathbf{x}_a$ (its nearest pin along the mesh, found at load by multi-source Dijkstra) than
    $L = d(1+s)$, with $d$ the rest path length and $s$ the slack, move it to distance $L$ along
    $\mathbf{x} - \mathbf{x}_a$.
-2. **Colliders** (planes, spheres, capsules), each in turn: with signed distance $d$ and normal
+2. **Sleep**: within 30 cm of a grab that has kept still, once few vertices there are in a crossing, a vertex
+   goes only a share of its way from the substep's start, 2% near the hand. See
+   [Self-collision](../guide/self-collision#cloth-asleep-in-the-hand).
+3. **Colliders** (planes, spheres, capsules), each in turn: with signed distance $d$ and normal
    $\mathbf{n}$ at the nearest surface point, push $\delta = t - d$ out if positive ($t$ the cloth's
    thickness); then remove the slide $\mathbf{s}$ (motion over the substep relative to the surface's,
    tangential part) by $\min(1, \mu\delta/|\mathbf{s}|)$ with
@@ -176,7 +179,7 @@ vertex gathering the unnormalized normals of its triangles through the vertex â†
 - **Self-collision.** Points against triangles: two edges can cross with no point near a triangle,
   folds tighter than a triangle can cross, and layers closing faster than about 3.5 m/s can be
   missed. Untangling undoes such crossings at 0.6 m/s while the layers are within a few centimeters
-  of each other (on each other's candidate lists), but not inside a heap on the floor or in a hand's grip; deeper ones (a sleeve meshed through the body)
+  of each other (on each other's candidate lists), but not inside a heap on the floor; deeper ones (a sleeve meshed through the body)
   stay.
 - **Convergence.** With one iteration per substep, constraints stiffer than a single pass can
   reach come out softer. The hem of a 1 m cloth hanging from its top edge sags 2.8 cm at 300

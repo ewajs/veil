@@ -11,6 +11,7 @@ import {
   selfCollisionPushes,
   type SelfCandidates,
 } from '../sim/selfCollision';
+import { AWAKE, sleepAfter, tangledNear } from '../sim/sleep';
 import { untangleDeltas, untangleSlide } from '../sim/untangle';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
@@ -42,6 +43,8 @@ export class CpuWorld extends WorldCore {
   #selfDelta = new Float32Array(0);
   /** The self-contacts' sums (see `selfCollisionPushes`). */
   #selfPush = new Int32Array(0);
+  /** For how many substeps the cloth near the hand has been asleep (see `sleepAfter`). */
+  #asleep = 0;
   /** A soft grab's patch offsets, `[x, y, z, 0]` per patch vertex (see `pullGrabPatch`). */
   #grabOffsets = new Float32Array(4 * GRAB_PATCH_MAX);
   #state: CpuState = {
@@ -160,6 +163,7 @@ export class CpuWorld extends WorldCore {
           solveBend(this.#state, bend, start, end, params, this.#bendLambda, i === 0);
         }
       }
+      let tangled = 0;
       if (self) {
         const { pos, prev } = this.#state;
         if (this.options.untangle) {
@@ -169,11 +173,12 @@ export class CpuWorld extends WorldCore {
             self.candidates,
             SELF_CANDIDATES + 1,
             this.#selfDelta,
-            untangleSlide(params.gravity, params.grab !== null && !params.grab.grips),
+            this.substepSlides(s, plan) ? untangleSlide(params.gravity) : undefined,
           );
         } else {
           this.#selfDelta.fill(0);
         }
+        if (params.grab) tangled = tangledNear(pos, this.#selfDelta, params.grab.target);
         selfCollisionPushes(
           pos,
           prev,
@@ -185,15 +190,14 @@ export class CpuWorld extends WorldCore {
         );
       }
       // After the solve, before the leash and the colliders, which win over the hand.
-      if (params.grab) {
-        pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets, this.#selfDelta);
-      }
+      if (params.grab) pullGrabPatch(this.#state, params.grab, plan.dt, this.#grabOffsets);
       constrainVertices(
         this.#state,
         this.layout,
         params,
-        self ? { delta: this.#selfDelta, push: this.#selfPush } : null,
+        self ? { delta: this.#selfDelta, push: this.#selfPush, asleep: this.#asleep } : null,
       );
+      this.#asleep = sleepAfter(this.#asleep, tangled, params.grab?.sleepLimit ?? AWAKE);
       updateVelocities(this.#state, vertexParams, params);
     }
   }

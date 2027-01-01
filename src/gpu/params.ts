@@ -33,8 +33,13 @@ export interface ParamsValues {
   readonly grabPatchCount: number;
   /** Whether this substep takes the patch's offsets (its first after `grab`). */
   readonly grabCapture: boolean;
-  /** Whether the grab keeps still (see `UNTANGLE_HELD`). */
-  readonly grabGrips: boolean;
+  /**
+   * How tangled the cloth near the hand may be to fall asleep, −1 if it must be awake (see
+   * `sleepLimit`).
+   */
+  readonly sleepLimit: number;
+  /** Whether stuck crossings slide down (see `UNTANGLE_SLIDE`). */
+  readonly slides: boolean;
   /** Pins that move this frame (see `packMovingPins`). */
   readonly pinCount: number;
 }
@@ -49,6 +54,7 @@ export const NO_GRAB = 0xffffffff;
 export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues): void {
   const f = new Float32Array(target, offset, PARAMS_SIZE / 4);
   const u = new Uint32Array(target, offset, PARAMS_SIZE / 4);
+  const i = new Int32Array(target, offset, PARAMS_SIZE / 4);
   f[0] = v.gravity[0];
   f[1] = v.gravity[1];
   f[2] = v.gravity[2];
@@ -70,5 +76,6 @@ export function writeParams(target: ArrayBuffer, offset: number, v: ParamsValues
   u[18] = v.grabPatchCount;
   u[19] = v.grabCapture ? 1 : 0;
   u[20] = v.pinCount;
-  u[21] = v.grabGrips ? 1 : 0;
+  i[21] = v.sleepLimit;
+  u[22] = v.slides ? 1 : 0;
 }

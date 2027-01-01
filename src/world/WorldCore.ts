@@ -1,7 +1,8 @@
 import { buildClothModel, type ClothModel } from '../model/cloth';
 import { buildGrabPatch, type GrabPatch } from '../model/grabPatch';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
-import { UNTANGLE_GRIP_REACH, UNTANGLE_GRIP_TIME } from '../sim/untangle';
+import { sleepLimit, SLEEP_STILL_REACH } from '../sim/sleep';
+import { UNTANGLE_SLIDE_TIME } from '../sim/untangle';
 import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
 import { packMovingPins, type PinMotion } from '../sim/pins';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
@@ -78,7 +79,7 @@ interface Grab {
   readonly patch: GrabPatch | null;
   /** Whether the patch's offsets from the grabbed vertex have been taken (on the first substep). */
   captured: boolean;
-  /** The target at the last time it moved for good (see `UNTANGLE_GRIP_REACH`), … */
+  /** The target at the last time it moved for good (see `SLEEP_STILL_REACH`), … */
   restedAt: Vec3;
   /** … and how long it has stayed there, seconds of simulated time. */
   restedFor: number;
@@ -97,8 +98,11 @@ export interface SubstepGrab {
    * vertex's, at the substep's start. True on the first substep after `grab`.
    */
   readonly capture: boolean;
-  /** Whether the hand keeps still, so the cloth bunched around it is pressed (see `UNTANGLE_HELD`). */
-  readonly grips: boolean;
+  /**
+   * How tangled the cloth near the hand may be to fall asleep, by how long the hand has kept still
+   * (see `sleepLimit`).
+   */
+  readonly sleepLimit: number;
 }
 
 /**
@@ -120,6 +124,8 @@ export abstract class WorldCore {
   #colliders: ColliderEntry[] = [];
   #nextColliderId = 1;
   #grab: Grab | null = null;
+  /** When a grab was last let go, on the simulated clock. */
+  #releasedAt = -Infinity;
 
   /** Fills in defaults and validates the options. */
   protected constructor(options: WorldOptions) {
@@ -312,6 +318,7 @@ export abstract class WorldCore {
     const g = this.#grab;
     if (!g) return;
     this.#grab = null;
+    this.#releasedAt = this.time;
     const rest = this.layout.restState;
     this.setInverseMass(g.vertex, rest[4 * g.vertex + 3]);
     for (const v of g.patch?.vertices ?? []) this.setInverseMass(v, rest[4 * v + 3]);
@@ -335,7 +342,7 @@ export abstract class WorldCore {
     const plan = planSubsteps(frameDt, substepDt, maxFrameDt, this.substepLimit(frameDt));
     if (plan.count === 0 || this.#cloths.length === 0) return;
     const g = this.#grab;
-    if (g && Math.hypot(...g.to.map((x, k) => x - g.restedAt[k])) > UNTANGLE_GRIP_REACH) {
+    if (g && Math.hypot(...g.to.map((x, k) => x - g.restedAt[k])) > SLEEP_STILL_REACH) {
       g.restedAt = g.to;
       g.restedFor = 0;
     }
@@ -384,8 +391,13 @@ export abstract class WorldCore {
       target: [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f],
       patch: g.patch,
       capture: s === 0 && !g.captured,
-      grips: g.restedFor >= UNTANGLE_GRIP_TIME,
+      sleepLimit: sleepLimit(g.restedFor + s * plan.dt),
     };
+  }
+
+  /** Whether stuck crossings slide down in substep `s` of `plan` (see `UNTANGLE_SLIDE`). */
+  protected substepSlides(s: number, plan: SubstepPlan): boolean {
+    return !this.#grab && this.time + s * plan.dt - this.#releasedAt < UNTANGLE_SLIDE_TIME;
   }
 
   /** The cloth's range in the current layout. */

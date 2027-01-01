@@ -2,6 +2,7 @@ import { GRAB_PATCH_MAX, type GrabPatch } from '../model/grabPatch';
 import type { ClothRange, WorldLayout } from '../model/layout';
 import { PIN_FLOATS } from '../sim/pins';
 import { affordableSubsteps, type SubstepPlan } from '../sim/schedule';
+import { AWAKE, SLEEP_SLOTS } from '../sim/sleep';
 import type { ClothHandle, WorldOptions } from '../types';
 import { WorldCore, type RangeMove } from '../world/WorldCore';
 import { COLLIDER_FLOATS } from '../sim/colliders';
@@ -393,7 +394,8 @@ export class GpuWorld extends WorldCore {
         colliderCount: this.colliderCount,
         grabPatchCount: grab?.patch?.vertices.length ?? 0,
         grabCapture: grab?.capture ?? false,
-        grabGrips: grab?.grips ?? false,
+        sleepLimit: grab?.sleepLimit ?? AWAKE,
+        slides: this.substepSlides(s, plan),
         pinCount,
       });
     }
@@ -698,7 +700,11 @@ export class GpuWorld extends WorldCore {
         16 * layout.vertexCount,
         GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       ),
-      selfPush: make('selfPush', 4 * SELF_PUSH_SLOTS * layout.vertexCount, GPUBufferUsage.STORAGE),
+      selfPush: make(
+        'selfPush',
+        4 * (SELF_PUSH_SLOTS * layout.vertexCount + SLEEP_SLOTS),
+        GPUBufferUsage.STORAGE,
+      ),
       selfSteps: make(
         'selfSteps',
         new Uint8Array(this.#selfStepsData),
@@ -861,8 +867,8 @@ export class GpuWorld extends WorldCore {
         b.selfDelta,
         b.selfPush,
       ]),
-      grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets, b.selfDelta]),
-      velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
+      grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets]),
+      velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams, b.selfPush]),
       output: group('output', [
         b.pos,
         b.triangles,

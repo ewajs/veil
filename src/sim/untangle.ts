@@ -13,10 +13,9 @@
  * the other way. Each vertex sums its share as an edge end and as a triangle corner (a gather: no
  * two threads write one vertex).
  *
- * It needs room to pull the layers apart. Where cloth is **pressed**, lying on the floor or bunched in
- * a hand that keeps still, there is none: weight or the hand puts back every crossing it undoes, and its pushes only
- * keep the cloth shaking. So it rests there (see {@link UNTANGLE_PRESSED}), and starts again once the
- * cloth is lifted or let go.
+ * It needs room to pull the layers apart. Where cloth is **pressed**, lying on the floor, there is
+ * none: its weight puts back every crossing it undoes, and its pushes only keep the cloth shaking. So
+ * it rests there (see {@link UNTANGLE_PRESSED}), and starts again once the cloth is lifted.
  */
 import type { WorldLayout } from '../model/layout';
 import type { Vec3 } from '../types';
@@ -46,25 +45,6 @@ export const UNTANGLE_HOLD = 10;
  */
 export const UNTANGLE_PRESSED = 300;
 
-/**
- * The same for a vertex held by a grab that keeps still: as on the floor. The half tells it from the
- * whole numbers counted down since the floor.
- *
- * While the hand moves, it presses nothing: the layers it drags over each other have room, and would
- * pile up crossings. And a grab that took cloth already pressed never presses: a cloth picked up from
- * a heap brings its tangles along, and those that reached out of the resting part could never close.
- */
-export const UNTANGLE_HELD = 300.5;
-
-/** A held vertex that presses nothing around it rests itself: this, or 1 if taken out of a heap. */
-export const UNTANGLE_HELD_MOVING = 0.5;
-
-/** A grab keeps still once its target has stayed this long, seconds, … */
-export const UNTANGLE_GRIP_TIME = 0.25;
-
-/** … within this distance, meters (a finger on a screen trembles). */
-export const UNTANGLE_GRIP_REACH = 0.02;
-
 /** What being pressed loses from a layer to the next, substeps (see {@link UNTANGLE_PRESSED}). */
 export const UNTANGLE_PRESSED_HOP = 30;
 
@@ -90,10 +70,15 @@ export const UNTANGLE_PLANE_TOLERANCE = 1e-6;
  * next to the contour's curvature (0 where it is straight, up to 2 where it doubles back). A narrow
  * pleat that lies to one side above and to the other below swaps its layers along a nearly straight
  * line, which gives no way to go: that knot wandered up and down for seconds. Sliding down, it leaves
- * at the hem. Only for stuck vertices: for every crossing, it makes tangles worse. And not while a hand
- * moves the cloth, which it then drags into more crossings.
+ * at the hem. Only for stuck vertices (for every crossing, it makes tangles worse), and only for
+ * {@link UNTANGLE_SLIDE_TIME} after a grab is let go, which is when those knots form: two layers that cut
+ * each other along a wide loop (a sleeve inside a body) have almost no curvature either, and would
+ * slide on through each other.
  */
 export const UNTANGLE_SLIDE = 0.3;
+
+/** For how long after a grab is let go stuck vertices slide their crossings, simulated seconds. */
+export const UNTANGLE_SLIDE_TIME = 1.5;
 
 /** Below this length the contour's curvature `g` gives no direction (a straight stretch). */
 export const UNTANGLE_MIN_CURVATURE = 1e-3;
@@ -371,9 +356,9 @@ export function untangleVertex(
 const push = [0, 0, 0];
 const NO_SLIDE: Vec3 = [0, 0, 0];
 
-/** The way stuck vertices slide their crossings ({@link UNTANGLE_SLIDE}); `moving`: a hand moves the cloth. */
-export function untangleSlide([x, y, z]: Vec3, moving: boolean): Vec3 {
-  const s = moving ? 0 : UNTANGLE_SLIDE / Math.max(Math.hypot(x, y, z), 1e-6);
+/** The way stuck vertices slide their crossings when they do ({@link UNTANGLE_SLIDE}). */
+export function untangleSlide([x, y, z]: Vec3): Vec3 {
+  const s = UNTANGLE_SLIDE / Math.max(Math.hypot(x, y, z), 1e-6);
   return [s * x, s * y, s * z];
 }
 
@@ -419,26 +404,11 @@ export function untangleDeltas(
 
 /**
  * How pressed vertex `i` is after this substep, into its `w` in `delta` (part of `collide.wgsl`, last
- * of the vertex's constraints). A pressed vertex stops untangling. If a grab holds it, it is
- * {@link UNTANGLE_HELD} if the grab `grips` (keeps still), else {@link UNTANGLE_HELD_MOVING}; or 1 if it
- * was already pressed when the grab took it. Those two pass nothing on. Else it is the most of
- * {@link UNTANGLE_PRESSED} if it `lies` on a plane, what its neighbors `passed` on, and what it had less
- * one.
+ * of the vertex's constraints): the most of {@link UNTANGLE_PRESSED} if it `lies` on a plane, what its
+ * neighbors `passed` on, and what it had less one. A pressed vertex stops untangling.
  */
-export function pressVertex(
-  delta: Float32Array,
-  i: number,
-  held: boolean,
-  grips: boolean,
-  lies: boolean,
-  passed: number,
-): void {
+export function pressVertex(delta: Float32Array, i: number, lies: boolean, passed: number): void {
   const w = delta[4 * i + 3];
-  if (held) {
-    const taken = w <= -1 && w !== -UNTANGLE_HELD;
-    delta[4 * i + 3] = taken ? -1 : grips ? -UNTANGLE_HELD : -UNTANGLE_HELD_MOVING;
-    return;
-  }
   const pressed = Math.max(lies ? UNTANGLE_PRESSED : 0, passed, -w - 1);
   delta[4 * i + 3] = pressed > 0 ? -pressed : Math.max(w, 0);
 }

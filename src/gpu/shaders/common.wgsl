@@ -21,10 +21,12 @@ struct Params {
   grabCapture: u32,
   // Pins that move this frame.
   pinCount: u32,
-  // Whether the grab keeps still, so the cloth bunched around it is pressed.
-  grabGrips: u32,
+  // At most how many vertices near the hand may be in a crossing for the cloth there to fall asleep,
+  // or -1 if it must be awake (see `sleepLimit` in src/sim/sleep.ts).
+  sleepLimit: i32,
+  // Whether stuck crossings slide down (see UNTANGLE_SLIDE in src/sim/untangle.ts).
+  slides: u32,
   _pad0: u32,
-  _pad1: u32,
 }
 
 // Marks "nothing grabbed" in `Params.grabVertex`, and "no anchor" in the vertex anchor list.

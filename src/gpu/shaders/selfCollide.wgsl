@@ -60,6 +60,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let base = (SELF_CANDIDATES + 1u) * v;
   let count = candidates[base];
   let p = pos[v];
+  // Count the vertices near the hand that are in a crossing (see `tangledNear` in src/sim/sleep.ts).
+  if (params.sleepLimit >= 0 && selfDelta[v].w > 0.0 &&
+      distance(p.xyz, params.grabTarget) < SLEEP_REACH) {
+    atomicAdd(&selfPush[SELF_PUSH_SLOTS * params.vertexCount + SLEEP_TANGLED_SLOT], 1);
+  }
   // Part of a crossing (marked by untangle.wgsl): no contact holds it on the side it went to.
   if (count == 0u || !(p.w > 0.0) || selfDelta[v].w > 0.0) {
     return;

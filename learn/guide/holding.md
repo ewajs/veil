@@ -87,6 +87,9 @@ edge. Held vertices are also made heavier, the more firmly held, so the fabric a
 gives way rather than the patch, and they obey the long-range attachments only as far as they are
 free. The colliders still win over the hand, as over everything else.
 
+Hold the cloth still, bunched up against itself, and the folds around the hand settle and [fall
+asleep](./self-collision#cloth-asleep-in-the-hand) until you move again.
+
 The radius should span a few triangles: one smaller than the triangles holds nothing more than the
 vertex. The demo uses 5 cm.
 

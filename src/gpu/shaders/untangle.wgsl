@@ -124,10 +124,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     selfDelta[v].w -= 1.0;
     return;
   }
-  // A stuck vertex also slides its crossing down, unless a hand moves the cloth (see UNTANGLE_SLIDE in
-  // src/sim/untangle.ts).
-  let slides = mark / UNTANGLE_AGE_UNIT >= UNTANGLE_PATIENCE
-    && (params.grabVertex == NONE || params.grabGrips != 0u);
+  // A stuck vertex also slides its crossing down, for a while after a grab is let go (see
+  // UNTANGLE_SLIDE in src/sim/untangle.ts).
+  let slides = mark / UNTANGLE_AGE_UNIT >= UNTANGLE_PATIENCE && params.slides != 0u;
   let slide = select(0.0, UNTANGLE_SLIDE, slides) * params.gravity / max(length(params.gravity), 1e-6);
   selfDelta[v] = vec4<f32>(0.0);
   let base = (SELF_CANDIDATES + 1u) * v;

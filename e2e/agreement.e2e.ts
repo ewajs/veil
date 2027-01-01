@@ -230,4 +230,12 @@ test.describe('GPU agrees with the CPU reference', () => {
     expect(Math.max(down.maxError, up.maxError)).toBeLessThan(2e-4);
     expect(Math.abs(down.gpuMeanZ - up.gpuMeanZ)).toBeGreaterThan(5e-4);
   });
+
+  test('cloth bunched in a still hand falls asleep, on the GPU as on the CPU', async ({ page }) => {
+    await openHarness(page);
+    const r = await page.evaluate(() => window.harness!.pinch(5.5));
+    console.log('[agreement] pinch held 5.5 s', JSON.stringify(r));
+    expect(Math.max(r.gpuHeld, r.cpuHeld)).toBeLessThan(0.01);
+    expect(Math.min(r.gpuWoken, r.cpuWoken)).toBeGreaterThan(0.05);
+  });
 });

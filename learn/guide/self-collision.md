@@ -118,8 +118,13 @@ passing through each other along a line that is almost straight. Shortening a li
 go where it bends. Where it's straight, neither way is shorter, so the knot wandered up and down the
 cloth for seconds, shaking it. So points that are stuck also lean **downwards**: where the line bends, the
 bend decides, and where it doesn't, the knot slides down until it leaves at the hem. In 18 knots caught
-in the act, the wait went from about five seconds to half a second. Only stuck points lean. When all of
-them did, tangles got worse.
+in the act, the wait went from about five seconds to half a second.
+
+Leaning helps only there, so it is used sparingly. Only stuck points lean: when all of them did, tangles got
+worse. And they lean only for a second and a half after a hand lets go, which is when these knots form.
+Another kind of crossing looks the same to a point on it: a sleeve pushed through the side of a shirt cuts it
+along a wide loop, and a wide loop is nearly straight everywhere. There, leaning
+carried the whole sleeve further inside.
 
 ### Where untangling must rest
 
@@ -127,27 +132,35 @@ Pulling layers apart takes room. In a heap on the floor there is none: the weigh
 layer back onto the one below, so a layer pushed out of one crossing goes straight into another. And
 each push adds speed, a millimeter every substep, over and over. It works like a small motor in every
 fold. A cloth dropped on the floor used to shake for seconds, with nothing moving it but the solver
-itself; a cloth bunched up in a hand did the same.
+itself.
 
-So untangling rests where the cloth is **pressed**. A point that lies on the floor is pressed, and so
-is one held by a hand that keeps still (with one exception, below). Layers that nearly touch tell each other, so the news climbs through the heap,
-a little weaker from each layer to the next, and dies out about ten layers away.
+So untangling rests where the cloth is **pressed**. A point that lies on the floor is pressed. Layers that
+nearly touch tell each other, so the news climbs through the heap, a little weaker from each layer to the
+next, and dies out about ten layers away.
 Pressed points still collide and rub; they just stop trying to come undone. Now a dropped cloth lands and lies still
 within a second.
 
 The price is that the layers inside a heap stay crossed, where hardly anyone can see them. Half a
 second after the cloth is picked up, it no longer counts as pressed, and it comes undone in the air.
 
-That is where the exception comes in. A tangle comes undone by shortening the line where the layers cut
-each other until it's gone. If part of that line lies in cloth that rests, it can never go, and the part
-that doesn't rest is pushed forever: the motor again. A cloth picked up from a heap brings many tangles
-along, and some would always reach into the hand's grip. So a hand that takes hold of cloth that is
-already pressed, even in part, doesn't press what is around it, and everything can come undone.
+### Cloth asleep in the hand
 
-A hand that **moves** presses nothing. While it drags layers over each other there is room, and the
-crossings it makes have to come undone right away, or they pile up: held chiffon, which creases easily,
-ended full of them when they weren't. Once the hand has stayed within 2 cm for a quarter of a second, it
-presses. Stuck points don't lean downwards while it moves, either.
+A cloth bunched up in a hand had the same motor in it: folds tighter than the mesh can draw cross,
+come undone, and cross again, for as long as the hand keeps them that tight. The first cure was the floor's:
+let untangling rest around a hand that keeps still. It was calm, and it looked wrong. In a heap nobody sees the
+crossed layers; in a hand they are what you are looking at, and a satin slip's inside showed through
+its outside.
+
+What settles a real bunch of cloth is friction inside the folds, at a scale much finer than our triangles.
+So Veil does what friction would do, and only once the layers are in order: it lets untangling finish its work, then
+puts the cloth to **sleep**. When the hand has kept still for half a second and only a few points near it are
+still crossed, the cloth within 15 cm of it moves, each substep, just 2% of the way it would have gone.
+Between 15 and 30 cm the effect fades to nothing, so the rest of the garment hangs and sways as always. If a few points
+never come in order, it settles for a little less every moment, and after five seconds it sleeps as it is.
+
+Three things keep it honest. A body still pushes sleeping cloth out of its way at full strength. The cloth
+wakes the moment the hand moves more than 2 cm or lets go. And cloth with nothing crossed never falls
+asleep: it isn't shaking, and it should still answer the wind.
 
 ### Crossings sewn in
 
@@ -283,8 +296,9 @@ s\,\mathbf{n}, \qquad s = \operatorname{sign}\big((\mathbf{g}\cdot\mathbf{e})(\m
 $$
 
 and $T$'s corners along $-s\,\mathbf{n}$ (no direction where $|\mathbf{g}| < 10^{-3}$, a straight
-contour). For a stuck vertex (below), $\mathbf{g}$ is replaced by $\mathbf{g} - \sigma\,\hat{\mathbf{G}}$, with
-$\hat{\mathbf{G}}$ the direction of gravity and $\sigma$ = `UNTANGLE_SLIDE` = 0.3, unless a grab is moving:
+contour). For a stuck vertex (below), during the first `UNTANGLE_SLIDE_TIME` = 1.5 s after a grab is let go,
+$\mathbf{g}$ is replaced by $\mathbf{g} - \sigma\,\hat{\mathbf{G}}$, with
+$\hat{\mathbf{G}}$ the direction of gravity and $\sigma$ = `UNTANGLE_SLIDE` = 0.3:
 $|\mathbf{g}|$ goes from 0 on a straight contour to 2 where it doubles back. Each vertex sums the directions of the crossings it takes part in (as an end of the
 edge, from its own edges against its candidate triangles; as a corner, from its candidate triangles'
 edges against its own triangles, an inner edge counting half since both its triangles may be
@@ -304,11 +318,21 @@ $$
 where $s$ is `UNTANGLE_PRESSED` = 300 if the vertex lies on a plane whose normal points up (by more than
 0.5), else 0; and $c$ runs over the candidate pairs the vertex
 is part of, each a vertex and a triangle, $i$ over their four vertices (`UNTANGLE_PRESSED_HOP` = 30). It
-uses the candidates, not the contacts, so layers a few millimeters apart count too. A vertex held by a
-grab has $p$ = `UNTANGLE_HELD` = 300.5 once the grab's target has stayed within `UNTANGLE_GRIP_REACH` = 2 cm
-for `UNTANGLE_GRIP_TIME` = 0.25 s, and $p$ = `UNTANGLE_HELD_MOVING` = 0.5 until then; or, if any vertex the
-grab took was already pressed, $p = 1$. Those last two pass nothing on. A vertex that isn't
+uses the candidates, not the contacts, so layers a few millimeters apart count too. A vertex that isn't
 pressed any more counts down to 0 in at most half a second.
+
+**Sleep.** Let $\mathbf{h}$ be a grab's target, $\theta$ how long it has stayed within `SLEEP_STILL_REACH` = 2 cm,
+and $m$ the number of vertices within $R$ = `SLEEP_REACH` = 30 cm of $\mathbf{h}$ marked by untangling. The cloth
+falls asleep in the first substep with $0 < m \le M(\theta)$, where $M$ rises linearly from 4 at $\theta$ =
+0.5 s to 40 at 4 s and is unlimited from 5 s on; $m$ no longer matters after that. After $n$ substeps of sleep,
+a vertex at distance $d$ from $\mathbf{h}$ that the grab doesn't hold goes the share
+
+$$
+\mu^{\,\min(n / 120,\; 1)\; \operatorname{clamp}(2 - 2d/R,\; 0,\; 1)}, \qquad \mu = \texttt{SLEEP\_MOBILITY} = 0.02,
+$$
+
+of its way from the start of the substep to where the constraints left it, before the colliders push it. When
+$\theta$ starts over or the grab ends, $n$ goes back to 0.
 
 This is intersection contour minimization (Volino & Magnenat-Thalmann 2006) in a simplified,
 translational form: Volino and Magnenat-Thalmann move the surfaces along the gradient of the
@@ -357,7 +381,7 @@ largest distance from a triangle's center to its corners at rest:
 
 - `src/sim/selfCollision.ts`: the grid (`buildSelfGrid`), the search (`findSelfCandidates`) and the
   contact (`selfCollisionPushes`, `applySelfPush`), on the CPU; `src/sim/untangle.ts`: untangling
-  (`untangleDeltas`) and where it rests (`pressVertex`).
+  (`untangleDeltas`) and where it rests (`pressVertex`); `src/sim/sleep.ts`: sleep.
 - `selfKeys.wgsl`, `selfSortLocal.wgsl`, `selfSort.wgsl`, `selfCells.wgsl`, `selfCandidates.wgsl`,
   `untangle.wgsl` and `selfCollide.wgsl`: the same on the GPU; `collide.wgsl` applies the pushes.
 - `src/model/restTangle.ts`: the crossings sewn in at seams (`findRestTangled`).
