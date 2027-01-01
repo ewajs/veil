@@ -116,6 +116,9 @@ blend from the old pose to the new one) and `removeCollider(handle)`. Up to 64 p
 | `'sphere'`  | `center`, `radius` (m) | a ball                                          |
 | `'capsule'` | `a`, `b`, `radius` (m) | a rod with rounded ends (rail, arm, bar)        |
 
+A capsule also takes an optional `spin`, default 0: how far it has turned about its own axis, radians,
+right-handed from `a` to `b`. Only its change between updates counts, so keep it continuous past $2\pi$.
+
 Every collider takes an optional `friction`, default 0.5 (`DEFAULT_COLLIDER_FRICTION`). Contact
 friction is $\sqrt{\mu_\text{cloth}\,\mu_\text{collider}}$. See
 [Collisions and friction](../guide/collisions).

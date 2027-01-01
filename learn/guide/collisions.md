@@ -62,6 +62,9 @@ A collider can move: the demo's adapter will move it with a character's arm, and
   a cloth on a still floor stays where it is. A body that turns carries its clothes around: a
   capsule lying across the body turns with it, and its front and back sweep sideways even though its
   middle stays put.
+- **Spin.** A neck that turns, or a rolling pin, turns about its own axis: neither end of the capsule
+  moves, so Veil can't tell from them. Tell it with `spin`, how far the capsule has turned about its axis,
+  and friction carries the collar around with the neck.
 
 ## What it doesn't do (yet)
 
@@ -69,9 +72,9 @@ A collider can move: the demo's adapter will move it with a character's arm, and
 - **Tunneling**: only positions are checked, not the path between them. With 600 substeps per
   second, a vertex at 5 m/s moves under a centimeter per substep, so a 3 cm rail is safe. A
   millimeter-thin collider would not be.
-- **A capsule or a ball spinning about its own axis.** Veil works out how a surface moved from
-  where the shape's points went, and a spin like that moves none of them (a neck that turns, a
-  rolling pin). It rubs the cloth as if it were still.
+- **A ball that spins.** Veil works out how its surface moved from where its center went, and a spin
+  doesn't move that. It rubs the cloth as if it were still; a capsule with `spin` and its ends close
+  together does the job.
 
 ## The precise version
 
@@ -125,6 +128,17 @@ $$
 
 $R$ is the smallest rotation that takes $\mathbf{u}$ back to $\mathbf{u}_0$ (Rodrigues' formula).
 
+That leaves the turn about the axis itself, the capsule's `spin` $\varphi$ (radians, right-handed from
+$\mathbf{a}$ to $\mathbf{b}$). If it changes by $\Delta\varphi$ over the frame, the substep adds
+
+$$
+\mathbf{m} \mathrel{+}= \Delta\varphi\,(f - f_0)\;\mathbf{u}\times\mathbf{L}
+$$
+
+to first order (a substep turns by a small angle). To get $\varphi$ for a limb that swings and twists:
+take its rotation since the last frame, undo the smallest rotation that takes the old axis to the new one,
+and add the angle that is left to a running total.
+
 Collisions run last in the substep, in the same per-vertex pass as long-range attachments (next
 chapter), so nothing undoes them before the velocities are computed. Each vertex writes only
 itself, so the pass needs no coloring: one dispatch for all vertices.
@@ -136,6 +150,7 @@ itself, so the pass needs no coloring: one dispatch for all vertices.
 - `packColliders` in `src/sim/colliders.ts`: each collider as 20 floats, with its pose at the last
   frame and the new one, uploaded once per frame.
 - `addCollider`, `updateCollider`, `removeCollider` in `src/world/WorldCore.ts`.
-- The tests: `test/collisions.test.ts` (floor, ball, rail, slope, moving surfaces).
+- The tests: `test/collisions.test.ts` (floor, ball, rail, slope, moving, turning and
+  spinning surfaces).
 
 :::

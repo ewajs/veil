@@ -180,6 +180,57 @@ describe('colliders', () => {
     expect(turned / (Math.PI / 2)).toBeGreaterThan(0.95);
   });
 
+  it('a capsule that spins about its own axis carries the cloth around', () => {
+    // A neck: a vertical capsule whose ends stay put.
+    const pose = (spin?: number) =>
+      ({
+        kind: 'capsule',
+        a: [0, -0.2, 0],
+        b: [0, 0.2, 0],
+        radius: 0.1,
+        friction: 1,
+        spin,
+      }) as const;
+    // The contact alone: a vertex 1 mm inside ends stuck to the surface point it was under. Right-handed
+    // about a → b (up): the front (+z) goes towards +x. Whole turns before make no difference.
+    const front = (angle: number, r: number) => [r * Math.sin(angle), 0, r * Math.cos(angle)];
+    const turns = 20 * Math.PI;
+    const colliders = packColliders([
+      { from: resolveCollider(pose(turns + 0.3)), to: resolveCollider(pose(turns + 0.301)) },
+    ]);
+    const pos = Float32Array.from([...front(0.3, 0.099), 1]);
+    collideVertex(pos, pos.slice(), 0, colliders, 1, 0, 1, 0, 1);
+    front(0.301, 0.1).forEach((x, k) => expect(pos[k]).toBeCloseTo(x, 5));
+
+    /** How much of a quarter turn in one second a snug collar follows. */
+    const follows = (spin: (angle: number) => number | undefined) => {
+      const world = createCpuWorld({ gravity: [0, 0, 0] });
+      const cloth = world.addCloth({
+        ...tube(0.1, 0.05, 32, 2, 0.025),
+        material: { friction: 1 },
+      });
+      const neck = world.addCollider(pose(spin(0)));
+      run(world, 0.5);
+      const before = world.positions(cloth);
+      for (let f = 1; f <= 60; f++) {
+        world.updateCollider(neck, pose(spin(((Math.PI / 2) * f) / 60)));
+        world.step(1 / 60);
+      }
+      const after = world.positions(cloth);
+      let turned = 0;
+      for (let i = 0; i < before.length; i += 3) {
+        const [x0, z0, x1, z1] = [before[i], before[i + 2], after[i], after[i + 2]];
+        turned += Math.atan2(z0 * x1 - x0 * z1, x0 * x1 + z0 * z1) / (before.length / 3);
+      }
+      return turned / (Math.PI / 2);
+    };
+    const spun = follows((angle) => angle);
+    const still = follows(() => undefined);
+    console.log('[collisions] collar follows a spinning neck', spun, 'and a still one', still);
+    expect(spun).toBeGreaterThan(0.95);
+    expect(Math.abs(still)).toBeLessThan(0.01);
+  });
+
   it('holds MAX_COLLIDERS colliders, every one of them active, and refuses one more', () => {
     const { world, cloth } = single(flatSheet(16, 1, [0, 0.3, 0]));
     // Far-away balls fill every slot but the last; the floor is the last, so it only works if the
@@ -203,6 +254,9 @@ describe('colliders', () => {
     ).toThrow();
     expect(() =>
       world.addCollider({ kind: 'capsule', a: [0, 0, 0], b: [1, 0, 0], radius: 1, friction: -1 }),
+    ).toThrow();
+    expect(() =>
+      world.addCollider({ kind: 'capsule', a: [0, 0, 0], b: [1, 0, 0], radius: 1, spin: NaN }),
     ).toThrow();
     const handles = Array.from({ length: MAX_COLLIDERS }, () =>
       world.addCollider({ kind: 'sphere', center: [0, 0, 0], radius: 1 }),

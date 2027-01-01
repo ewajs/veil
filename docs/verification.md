@@ -3,6 +3,13 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Capsules that spin about their own axis (Dec 31, 2026)
+
+`spin` on a capsule: friction carries the cloth around with it. A snug collar on a neck that makes a
+quarter turn in one second follows 97 % of it (CPU; without `spin`, 0). A sheet on a spinning capsule
+ends 0.002 mm apart on the GPU and the CPU, on average (M1 Pro, Chrome); if one ignored the spin it
+would be 9.6 mm. Not yet tried on a garment.
+
 ## Untangling rests where cloth is pressed (Dec 31, 2026)
 
 The owner, on an iPhone 15 Pro: the drape dropped on the floor shakes a lot before it settles, and so
