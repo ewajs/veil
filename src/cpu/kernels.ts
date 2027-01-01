@@ -7,6 +7,7 @@ import { NO_ANCHOR } from '../model/attachments';
 import type { MergedConstraints, WorldLayout } from '../model/layout';
 import { collideVertex } from '../sim/colliders';
 import { applySelfPush, SELF_PUSH_SLOTS } from '../sim/selfCollision';
+import { sleepShare } from '../sim/sleep';
 import { pressVertex } from '../sim/untangle';
 import { dihedralAngle } from '../sim/bend';
 import { stretchConstraint, StretchKind } from '../sim/stretch';
@@ -175,27 +176,20 @@ export function predict(
  * Grab patch (`grabPatch.wgsl`), after {@link predict}: pulls each vertex of a soft grab's patch
  * towards the grabbed vertex's target plus the offset it had from the grabbed vertex when grabbed,
  * `1 − exp(−dt · falloff / GRAB_PATCH_TIME)` of the way. On the substep that captures, the offsets
- * are taken first, from the positions at the substep's start (`prev`), and if any of the fabric was
- * already pressed (see `pressVertex`), all of it counts as taken from a heap. Pinned vertices stay put.
+ * are taken first, from the positions at the substep's start (`prev`). Pinned vertices stay put.
  *
  * @param offsets The patch's offsets, `[x, y, z, 0]` per patch vertex, kept between substeps.
- * @param delta Untangling moves, `[x, y, z, w]` per vertex, `w` < 0 where pressed.
  */
 export function pullGrabPatch(
   state: CpuState,
   grab: SubstepGrab,
   dt: number,
   offsets: Float32Array,
-  delta: Float32Array,
 ): void {
   const { pos, prev } = state;
   const patch = grab.patch;
   if (!patch) return;
   const c = 4 * grab.vertex;
-  if (grab.capture) {
-    const marks = [grab.vertex, ...patch.vertices].map((v) => 4 * v + 3);
-    if (marks.some((w) => delta[w] <= -1)) for (const w of marks) delta[w] = -1;
-  }
   for (let k = 0; k < patch.vertices.length; k++) {
     const o = 4 * patch.vertices[k];
     if (grab.capture) {
@@ -387,8 +381,10 @@ export function solveBend(
  *    `untangleDeltas`) and its contacts' push (`self.push`, see `applySelfPush`).
  * 1. Long-range attachment: if the vertex is farther from its anchor (its nearest pinned vertex)
  *    than their distance along the fabric at rest, pull it straight back to that distance.
- * 2. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
- * 3. With self-collision, whether it is pressed, and so doesn't untangle (see `pressVertex`).
+ * 2. Sleep: near a hand that keeps still, it goes only a small share of its way (see `sleepShare`);
+ *    the vertices the hand holds go all of it.
+ * 3. Colliders: push it out of each to its cloth's thickness, with friction (see `collideVertex`).
+ * 4. With self-collision, whether it is pressed, and so doesn't untangle (see `pressVertex`).
  *
  * Each vertex writes only itself, so no coloring is needed. Last in the substep, so nothing undoes
  * the collisions.
@@ -397,18 +393,21 @@ export function constrainVertices(
   state: CpuState,
   layout: WorldLayout,
   p: SubstepParams,
-  self: { readonly delta: Float32Array; readonly push: Int32Array } | null = null,
+  self: {
+    readonly delta: Float32Array;
+    readonly push: Int32Array;
+    readonly asleep: number;
+  } | null = null,
 ): void {
   const { pos, prev } = state;
   const { vertexParams, vertexAnchor, restState } = layout;
   const n = pos.length / 4;
-  const grips = p.grab?.grips ?? false;
+  const hand = self && self.asleep > 0 && p.grab ? p.grab.target : null;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
-    // Held by a grab: heavier than at rest, or not free to move at all.
-    const held = pos[o + 3] < HELD_SHARE * restState[o + 3];
     if (pos[o + 3] <= 0) {
-      if (self && held) pressVertex(self.delta, i, held, grips, false, 0);
+      // Picked up from the floor: no longer pressed, bit by bit.
+      if (self) pressVertex(self.delta, i, false, 0);
       continue;
     }
     if (self) {
@@ -434,6 +433,13 @@ export function constrainVertices(
         pos[o + 2] += (pos[a + 2] + dz * k - pos[o + 2]) * share;
       }
     }
+    // Held by a grab: heavier than at rest.
+    const held = pos[o + 3] < HELD_SHARE * restState[o + 3];
+    if (self && hand && !held) {
+      const d = Math.hypot(pos[o] - hand[0], pos[o + 1] - hand[1], pos[o + 2] - hand[2]);
+      const share = sleepShare(self.asleep, d);
+      for (let k = o; k < o + 3; k++) pos[k] = prev[k] + (pos[k] - prev[k]) * share;
+    }
     const lies = collideVertex(
       pos,
       prev,
@@ -447,7 +453,7 @@ export function constrainVertices(
     );
     if (self) {
       const passed = SELF_PUSH_SLOTS * i + 9;
-      pressVertex(self.delta, i, held, grips, lies, self.push[passed]);
+      pressVertex(self.delta, i, lies, self.push[passed]);
       self.push[passed] = 0;
     }
   }

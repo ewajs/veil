@@ -3,6 +3,42 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Cloth asleep in a still hand (Jan 1, 2027)
+
+The entry below (8da6d80) made held cloth calm and broke two things, which Cloth measured the same day: held
+satin poked through itself near the hand (9 of 24 pulls, rated blind; 0 of 24 on 61d6d4e), and an XL cotton tee on
+the hanger tangled about 4 s after a drag (140–270 crossing edges) and ended with a sleeve inside its body. I had
+looked at how few crossings there were, not at where.
+
+- Resting the untangling around a still hand froze the crossings where everyone looks. Now it works at full
+  strength until few are left near the hand, and then the cloth there falls asleep.
+- The slide that frees knots also carried the sleeve along: on a wide loop it beats the contour's tiny
+  curvature. Now it lasts 1.5 s after a grab is let go.
+
+On variations not used to choose the version, M1 Pro, Chrome, on the GPU, 10 substeps per frame:
+
+| Scene                                                                  | 61d6d4e | 89cab9f | 8da6d80 |   After |
+| ---------------------------------------------------------------------- | ------: | ------: | ------: | ------: |
+| Slip, satin and chiffon maxi pulled and held (24): speed near the hand | 90 mm/s | 65 mm/s | 15 mm/s | 28 mm/s |
+| … in the first 1.5 s                                                   |     161 |      81 |      36 |     105 |
+| … crossings while held                                                 |      17 |     164 |      95 |      18 |
+| … satin with its inside showing through, by eye (10)                   |       0 |       – |       6 |       0 |
+| XL tee dragged and let go (8): most crossings from 4 s on              |   30–55 |       – |   0–366 |   22–77 |
+| Drape lifted clear of the floor (12): no crossings left                | 6 of 12 | 1 of 12 | 8 of 12 | 8 of 12 |
+| … shake, 4 s after (mean)                                              | 50 mm/s | 76 mm/s | 71 mm/s | 15 mm/s |
+| Hanging square pinched onto itself (8): shake in the third second      | 94 mm/s | 33 mm/s | 15 mm/s | 68 mm/s |
+| Drape dropped on the floor (8): shake, 0.5–1.5 s after                 |     608 |       – |      19 |      19 |
+| Satin shirt pulled three times (12): crossings, mean                   |       – |       – |     6.3 |    10.9 |
+
+Knots just after letting go (18): gone after 0.7 s on average, none left at 6 s. With no grab nothing slides, so a
+garment on a walking body moves as on 89cab9f.
+
+**The price** is the wait. Bunched cloth still trembles in the hand for a moment, and then stops completely (0–1
+mm/s). Of the 24 holds, 19 were still within a second, 22 within three, and two shook hard (200–550 mm/s, as on
+61d6d4e) until the limit of 5 s; 8da6d80 was calm sooner. Sleeping sooner brings the poke-through back: with the limit reached at 2.5 s
+instead of 4, 3 of 8 satin holds showed it, against 1 of 8 (a small patch, on the variations the wait was tuned on).
+One lift in twelve still shook after 4 s (121 mm/s).
+
 ## Calm hands, and knots that leave (Jan 1, 2027)
 
 Resting around a grab (the entry on pressed cloth, below) had side effects that Cloth measured: held

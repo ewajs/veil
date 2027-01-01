@@ -15,8 +15,6 @@ import {
 } from '../sim/selfCollision';
 import {
   UNTANGLE_AGE_UNIT,
-  UNTANGLE_HELD,
-  UNTANGLE_HELD_MOVING,
   UNTANGLE_HOLD,
   UNTANGLE_MIN_CURVATURE,
   UNTANGLE_PATIENCE,
@@ -27,6 +25,7 @@ import {
   UNTANGLE_SLIDE,
   UNTANGLE_STEP,
 } from '../sim/untangle';
+import { SLEEP_MOBILITY, SLEEP_RAMP, SLEEP_REACH } from '../sim/sleep';
 import { GRAB_PATCH_TIME, HELD_SHARE } from '../model/grabPatch';
 import { GUSTS, MIN_GUST_SPEED, SWIRL_FREQUENCY, SWIRL_STRENGTH } from '../sim/wind';
 import { AIR_DENSITY, MAX_COLLIDERS } from '../types';
@@ -157,12 +156,19 @@ export const KERNELS = {
   grabPatch: {
     label: 'grabPatch',
     source: grabPatch,
-    bindings: ['params', 'storage', 'read-only-storage', 'read-only-storage', 'storage', 'storage'],
+    bindings: ['params', 'storage', 'read-only-storage', 'read-only-storage', 'storage'],
   },
   velocities: {
     label: 'velocities',
     source: velocities,
-    bindings: ['params', 'read-only-storage', 'read-only-storage', 'storage', 'read-only-storage'],
+    bindings: [
+      'params',
+      'read-only-storage',
+      'read-only-storage',
+      'storage',
+      'read-only-storage',
+      'storage',
+    ],
   },
   output: {
     label: 'output',
@@ -303,8 +309,11 @@ function generatedHeader(): string {
     `const UNTANGLE_HOLD = ${UNTANGLE_HOLD}u;`,
     `const UNTANGLE_AGE_UNIT = ${UNTANGLE_AGE_UNIT}u;`,
     `const UNTANGLE_PRESSED: i32 = ${UNTANGLE_PRESSED};`,
-    `const UNTANGLE_HELD: f32 = ${f32(UNTANGLE_HELD)};`,
-    `const UNTANGLE_HELD_MOVING: f32 = ${f32(UNTANGLE_HELD_MOVING)};`,
+    `const SLEEP_REACH: f32 = ${f32(SLEEP_REACH)};`,
+    `const SLEEP_MOBILITY: f32 = ${f32(SLEEP_MOBILITY)};`,
+    `const SLEEP_RAMP: i32 = ${SLEEP_RAMP};`,
+    `const SLEEP_TANGLED_SLOT: u32 = 0u;`,
+    `const SLEEP_ASLEEP_SLOT: u32 = 1u;`,
     `const UNTANGLE_PRESSED_HOP: i32 = ${UNTANGLE_PRESSED_HOP};`,
     `const UNTANGLE_PRESSED_UP: f32 = ${f32(UNTANGLE_PRESSED_UP)};`,
     `const HELD_SHARE: f32 = ${f32(HELD_SHARE)};`,

@@ -1,7 +1,7 @@
 /** Shared scenes and measurements for the physics tests. */
 import { createCpuWorld, type CpuWorld } from '../src/cpu/CpuWorld';
 import { createGrid } from '../src/meshes/grid';
-import type { ClothHandle, ClothSpec, Material, WorldOptions } from '../src/types';
+import type { ClothHandle, ClothSpec, Material, Vec3, WorldOptions } from '../src/types';
 
 /** A square cloth hanging from its whole top edge (`'edge'`) or its two top corners (`'corners'`). */
 export function hangingSquare(
@@ -239,4 +239,70 @@ export function sheetsCutStraight(): [ClothSpec, ClothSpec] {
   const p = leaning.positions;
   for (let k = 0; k < p.length; k += 3) p[k + 2] = p[k + 1] - 0.003 + 0.002 * Math.sin(97 * p[k]);
   return [upright, leaning];
+}
+
+/**
+ * A slightly wavy square of fabric, 40 cm, its lower edge `bottom` meters up, 17 vertices a side.
+ * `pinned` holds its upper corners.
+ */
+export function crumpledSquare(bottom: number, pinned: boolean): ClothSpec {
+  const [cells, size] = [16, 0.4];
+  const grid = createGrid({
+    width: size,
+    height: size,
+    columns: cells,
+    rows: cells,
+    center: [0, bottom + size / 2, 0],
+  });
+  const p = grid.positions;
+  for (let i = 0; i < p.length; i += 3) {
+    p[i + 2] += 0.02 * Math.sin(7 * p[i + 1] + 5 * p[i]) + 0.01 * Math.sin(17 * p[i]);
+  }
+  const top = cells * grid.stride;
+  return {
+    positions: p,
+    triangles: grid.triangles,
+    uvs: grid.uvs,
+    ...(pinned ? { pinned: Uint32Array.from([top, top + cells]) } : {}),
+  };
+}
+
+/**
+ * Pinches a pinned {@link crumpledSquare} onto itself: takes it right of its middle with a soft grab
+ * and moves the hand for half a second, then keeps it still for `held` seconds.
+ */
+export async function pinchSquare(
+  world: Pick<CpuWorld, 'step' | 'grab' | 'moveGrab' | 'readPositions'>,
+  cloth: ClothHandle,
+  held: number,
+): Promise<Vec3> {
+  for (let f = 0; f < 30; f++) world.step(1 / 60);
+  const v = 8 * 17 + 12;
+  const [x, y, z] = (await world.readPositions(cloth)).subarray(3 * v, 3 * v + 3);
+  world.grab(cloth, v, [x, y, z], { radius: 0.05 });
+  const hand = (t: number): Vec3 => [x - 0.4 * t, y + 0.1 * t, z + 0.2 * t];
+  for (let f = 1; f <= 30; f++) {
+    world.moveGrab(hand(f / 60));
+    world.step(1 / 60);
+  }
+  for (let f = 0; f < 60 * held; f++) world.step(1 / 60);
+  return hand(0.5);
+}
+
+/** Mean speed of a cloth's vertices over the next `seconds`, from frame to frame, m/s. */
+export async function speedOver(
+  world: Pick<CpuWorld, 'step' | 'readPositions'>,
+  cloth: ClothHandle,
+  seconds: number,
+): Promise<number> {
+  const frames = Math.round(60 * seconds);
+  let before = (await world.readPositions(cloth)).slice();
+  let sum = 0;
+  for (let f = 0; f < frames; f++) {
+    world.step(1 / 60);
+    const after = (await world.readPositions(cloth)).slice();
+    sum += meanSpeed(after.map((x, i) => (x - before[i]) * 60));
+    before = after;
+  }
+  return sum / frames;
 }

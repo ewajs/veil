@@ -1,8 +1,10 @@
 // Per-vertex constraints, after stretch and bending: the untangling move and the self-contacts' push
 // (from untangle.wgsl and selfCollide.wgsl; zero without self-collision), the long-range attachment to the nearest pinned
-// vertex, then every collider with thickness and friction, and last whether the vertex is pressed. Each thread writes only its own vertex.
+// vertex, sleep, then every collider with thickness and friction, and last whether the vertex is
+// pressed. Each thread writes only its own vertex.
 // CPU twin: `constrainVertices` in src/cpu/kernels.ts, `applySelfPush` in src/sim/selfCollision.ts,
-// `collideVertex` in src/sim/colliders.ts and `pressVertex` in src/sim/untangle.ts.
+// `sleepShare` in src/sim/sleep.ts, `collideVertex` in src/sim/colliders.ts and `pressVertex` in
+// src/sim/untangle.ts.
 
 // A collider packed by `packColliders` (src/sim/colliders.ts): `head` is (kind, friction, radius, spin over the frame),
 // then the shape's two points at the start of the frame (a0, b0) and at its end (a1, b1).
@@ -71,14 +73,6 @@ fn surface(c: Collider, x: vec3<f32>, f0: f32, f: f32) -> Contact {
   return out;
 }
 
-// How pressed a held vertex is, given its w: like the floor if the hand keeps still. While it moves,
-// or if the vertex was already pressed when the grab took it (picked up from a heap), it rests but
-// passes nothing on.
-fn heldPress(w: f32) -> f32 {
-  let own = select(UNTANGLE_HELD_MOVING, UNTANGLE_HELD, params.grabGrips != 0u);
-  return select(-own, -1.0, w <= -1.0 && w != -UNTANGLE_HELD);
-}
-
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -86,11 +80,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let p = pos[i];
-  // Held by a grab: heavier than at rest, or not free to move at all.
-  let held = p.w < HELD_SHARE * restState[i].w;
   if (p.w <= 0.0) {
-    if (held) {
-      selfDelta[i].w = heldPress(selfDelta[i].w);
+    // Picked up from the floor: no longer pressed, bit by bit.
+    if (selfDelta[i].w < 0.0) {
+      selfDelta[i].w = min(selfDelta[i].w + 1.0, 0.0);
     }
     return;
   }
@@ -133,6 +126,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
 
+  // Asleep near a hand that keeps still: it goes only a small share of its way, unless the hand holds
+  // it (heavier than at rest).
+  let asleep = selfPush[SELF_PUSH_SLOTS * params.vertexCount + SLEEP_ASLEEP_SLOT];
+  if (asleep > 0 && params.grabVertex != NONE && p.w >= HELD_SHARE * restState[i].w) {
+    let near = clamp(2.0 - 2.0 * distance(x, params.grabTarget) / SLEEP_REACH, 0.0, 1.0);
+    x = mix(start, x, pow(SLEEP_MOBILITY, f32(asleep) / f32(SLEEP_RAMP) * near));
+  }
+
   var lies = false;
   // Colliders: push out to the thickness, then Coulomb friction against the surface's motion.
   for (var k = 0u; k < params.colliderCount; k++) {
@@ -155,9 +156,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   pos[i] = vec4<f32>(x, p.w);
 
-  // Pressed on the floor, in a hand, or by the layers around (w < 0): untangle.wgsl leaves it alone.
+  // Pressed on the floor, or by the layers around (w < 0): untangle.wgsl leaves it alone.
   let w = selfDelta[i].w;
   let pressed = max(f32(max(select(0, UNTANGLE_PRESSED, lies), selfPush[o + 9u])), -w - 1.0);
-  selfDelta[i].w = select(select(max(w, 0.0), -pressed, pressed > 0.0), heldPress(w), held);
+  selfDelta[i].w = select(max(w, 0.0), -pressed, pressed > 0.0);
   selfPush[o + 9u] = 0;
 }

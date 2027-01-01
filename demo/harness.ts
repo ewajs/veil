@@ -3,6 +3,7 @@
  * and reports how far apart they end up. The e2e tests call `window.harness`; there is no UI.
  */
 import {
+  type CpuWorld,
   createCpuWorld,
   createGrid,
   createWorld,
@@ -16,7 +17,13 @@ import {
 } from '../src';
 import { EXPERIMENTS } from '../src/gpu/GpuWorld';
 import { crossingEdges, crossingEdgesOfAll, leastGapAbove } from '../test/crossings';
-import { sheetsCutStraight, tangledSheets } from '../test/scenes';
+import {
+  crumpledSquare,
+  pinchSquare,
+  sheetsCutStraight,
+  speedOver,
+  tangledSheets,
+} from '../test/scenes';
 import { SCENES, type SceneId } from './scenes';
 
 /** How far the GPU's positions are from the CPU reference's, meters. */
@@ -126,6 +133,11 @@ export interface Harness {
    */
   tangle(frames: number, down?: Vec3): Promise<Untangling>;
   /**
+   * Pinches a square onto itself and keeps the hand still for `held` seconds (see `pinchSquare` in
+   * `test/scenes.ts`), on the GPU and the CPU.
+   */
+  pinch(held: number): Promise<Pinched>;
+  /**
    * Times a cloth given as plain arrays (a consumer's garment, as Cloth dumps it), on the floor,
    * in `wind`: GPU world only. Returns clock and `gpuMs` per frame over `frames` frames after one
    * second, and its crossing edges at the end.
@@ -182,6 +194,18 @@ export interface ClothTiming {
   readonly gpuMs: number | null;
   /** Crossing edges at the end. */
   readonly crossings: number;
+}
+
+/** What {@link Harness.pinch} measured: mean speeds over the cloth, m/s. */
+export interface Pinched {
+  /** While held, over a quarter second. */
+  readonly gpuHeld: number;
+  /** The same on the CPU. */
+  readonly cpuHeld: number;
+  /** After the hand moved 5 cm, over a tenth of a second. */
+  readonly gpuWoken: number;
+  /** The same on the CPU. */
+  readonly cpuWoken: number;
 }
 
 /** What {@link Harness.tangle} measured. */
@@ -402,6 +426,13 @@ window.harness = {
     const count = (p: Float32Array[]) =>
       crossingEdgesOfAll(specs.map((s, i) => [s.triangles, p[i]] as [Uint32Array, Float32Array]));
     const startCrossings = count(specs.map((s) => s.positions));
+    if (down) {
+      // Stuck crossings slide only for a while after a hand lets go.
+      for (const [world, cloth] of [[gpu, g[0]] as const, [cpu, c[0]] as const]) {
+        world.grab(cloth, 0, specs[0].positions.subarray(0, 3) as unknown as Vec3);
+        world.release();
+      }
+    }
     for (let f = 0; f < frames; f++) {
       gpu.step(1 / 60);
       cpu.step(1 / 60);
@@ -424,6 +455,21 @@ window.harness = {
       gpuLeastGap: leastGapAbove(specs[0].triangles, a[0], a[1]),
       gpuMeanZ: a[1].reduce((sum, x, i) => (i % 3 === 2 ? sum + x : sum), 0) / (a[1].length / 3),
     };
+  },
+  async pinch(held) {
+    const gpu = await createWorld({ device: await device() });
+    const measure = async (world: typeof gpu | CpuWorld) => {
+      const cloth = world.addCloth(crumpledSquare(0.8, true));
+      const [x, y, z] = await pinchSquare(world, cloth, held);
+      const still = await speedOver(world, cloth, 0.25);
+      world.moveGrab([x + 0.05, y, z]);
+      for (let f = 0; f < 6; f++) world.step(1 / 60);
+      return [still, await speedOver(world, cloth, 0.1)];
+    };
+    const [gpuHeld, gpuWoken] = await measure(gpu);
+    const [cpuHeld, cpuWoken] = await measure(createCpuWorld());
+    gpu.dispose();
+    return { gpuHeld, cpuHeld, gpuWoken, cpuWoken };
   },
   async timeCloth(plain, frames, world = {}, wind) {
     const spec = typedSpec(plain);
