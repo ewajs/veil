@@ -71,10 +71,12 @@ fn surface(c: Collider, x: vec3<f32>, f0: f32, f: f32) -> Contact {
   return out;
 }
 
-// How pressed a held vertex is, given its w: if it already was when the grab took it (picked up from
-// a heap), it rests but passes nothing on.
+// How pressed a held vertex is, given its w: like the floor if the hand keeps still. While it moves,
+// or if the vertex was already pressed when the grab took it (picked up from a heap), it rests but
+// passes nothing on.
 fn heldPress(w: f32) -> f32 {
-  return select(-UNTANGLE_HELD, -1.0, w < 0.0 && w != -UNTANGLE_HELD);
+  let own = select(UNTANGLE_HELD_MOVING, UNTANGLE_HELD, params.grabGrips != 0u);
+  return select(-own, -1.0, w <= -1.0 && w != -UNTANGLE_HELD);
 }
 
 @compute @workgroup_size(WORKGROUP_SIZE)

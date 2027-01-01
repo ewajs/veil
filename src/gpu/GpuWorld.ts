@@ -393,6 +393,7 @@ export class GpuWorld extends WorldCore {
         colliderCount: this.colliderCount,
         grabPatchCount: grab?.patch?.vertices.length ?? 0,
         grabCapture: grab?.capture ?? false,
+        grabGrips: grab?.grips ?? false,
         pinCount,
       });
     }
@@ -860,7 +861,7 @@ export class GpuWorld extends WorldCore {
         b.selfDelta,
         b.selfPush,
       ]),
-      grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets]),
+      grabPatch: group('grabPatch', [b.pos, b.prev, b.grabPatch, b.grabOffsets, b.selfDelta]),
       velocities: group('velocities', [b.pos, b.prev, b.vel, b.vertexParams]),
       output: group('output', [
         b.pos,

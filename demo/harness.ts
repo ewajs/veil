@@ -16,7 +16,7 @@ import {
 } from '../src';
 import { EXPERIMENTS } from '../src/gpu/GpuWorld';
 import { crossingEdges, crossingEdgesOfAll, leastGapAbove } from '../test/crossings';
-import { tangledSheets } from '../test/scenes';
+import { sheetsCutStraight, tangledSheets } from '../test/scenes';
 import { SCENES, type SceneId } from './scenes';
 
 /** How far the GPU's positions are from the CPU reference's, meters. */
@@ -120,9 +120,11 @@ export interface Harness {
   timing(sizes: readonly number[], frames: number): Promise<Timing[]>;
   /**
    * Steps the tangled sheets (a patch pulled through another sheet; see `tangledSheets` in
-   * `test/scenes.ts`) for `frames` frames of 1/60 s without gravity on both worlds.
+   * `test/scenes.ts`) for `frames` frames of 1/60 s on both worlds. With `down`, two
+   * sheets that cut each other straight instead (`sheetsCutStraight`), in gravity that way, too faint
+   * to move them: it only says where stuck crossings slide.
    */
-  tangle(frames: number): Promise<Untangling>;
+  tangle(frames: number, down?: Vec3): Promise<Untangling>;
   /**
    * Times a cloth given as plain arrays (a consumer's garment, as Cloth dumps it), on the floor,
    * in `wind`: GPU world only. Returns clock and `gpuMs` per frame over `frames` frames after one
@@ -194,6 +196,8 @@ export interface Untangling {
   readonly maxError: number;
   /** How far the upper sheet is above the lower one where that is least, at the end, GPU, meters. */
   readonly gpuLeastGap: number;
+  /** Mean z of the last sheet at the end, GPU, meters. */
+  readonly gpuMeanZ: number;
 }
 
 declare global {
@@ -387,11 +391,12 @@ window.harness = {
       gpuCrossings: crossings ? crossingEdges(spec.triangles, a) : 0,
     };
   },
-  async tangle(frames) {
-    const specs = tangledSheets();
+  async tangle(frames, down) {
+    const specs = down ? sheetsCutStraight() : tangledSheets();
+    const gravity = (down ?? [0, 0, 0]).map((x) => 1e-4 * x) as unknown as Vec3;
     const dev = await device();
-    const gpu = await createWorld({ device: dev, gravity: [0, 0, 0] });
-    const cpu = createCpuWorld({ gravity: [0, 0, 0] });
+    const gpu = await createWorld({ device: dev, gravity });
+    const cpu = createCpuWorld({ gravity });
     const g = specs.map((s) => gpu.addCloth(s));
     const c = specs.map((s) => cpu.addCloth(s));
     const count = (p: Float32Array[]) =>
@@ -417,6 +422,7 @@ window.harness = {
       cpuCrossings: count(b),
       maxError,
       gpuLeastGap: leastGapAbove(specs[0].triangles, a[0], a[1]),
+      gpuMeanZ: a[1].reduce((sum, x, i) => (i % 3 === 2 ? sum + x : sum), 0) / (a[1].length / 3),
     };
   },
   async timeCloth(plain, frames, world = {}, wind) {

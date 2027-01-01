@@ -140,7 +140,10 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   vertices skip the contacts that substep. **Stuck vertices** (Dec 30, 2026; in a crossing for > 20
   substeps in a row) keep each push for 10 substeps, contacts off, so they end clear of the other
   layer; freed a hair apart, contacts and tangle undid each other forever. Not for every vertex: a
-  free skirt then pokes through itself in gusts. Judge untangling changes over ≥ 16 variations per
+  free skirt then pokes through itself in gusts. Stuck vertices also **slide their crossing down**
+  (Jan 1, 2027; `UNTANGLE_SLIDE` added to the contour's curvature): a pleat lying one way above and the
+  other way below swaps its layers along a straight contour, which gives no direction, and shook for
+  seconds. Not for every crossing (tangles got worse), nor while a hand moves the cloth. Judge untangling changes over ≥ 16 variations per
   scene, on ones not used for tuning: single runs range from 0 to 170 crossings. Its own pass because it needs the vertex→triangle lists
   too (WebGPU guarantees 8 storage buffers per stage). On by default, `untangle: false` in the world
   options. Only sees crossings within the candidate search's reach (a few cm). Crossings the rest
@@ -149,12 +152,14 @@ decisions to Claude, and wants to learn along the way without being a bottleneck
   stretch constraints, every substep (the gate's hoodie: GPU 5 → 14 ms, edges stretched 3×).
   Farther ones are mesh flaws (a collar through panels) and get undone.
   **It rests where cloth is pressed** (Dec 31, 2026; `pressVertex`): lying on a plane that faces up, or
-  within ~3 layers of a grab, passed on between candidate pairs with a loss per hop. There its
+  around a grab that keeps still (2 cm, 0.25 s; `UNTANGLE_GRIP_*`), passed on between candidate pairs with a
+  loss per hop. Resting around a _moving_ hand let crossings pile up (held chiffon got worse: Cloth's
+  84 → 137 mm/s). There its
   additive pushes were a motor (a 1.2 m cloth dropped in a heap shook for seconds; with untangling off
   it is still within 1 s), and nothing gentler was both calm and good at garments: slower, speed-capped,
   velocity-free or damped pushes, giving up after a while, edge–edge contacts, damping the approach.
   Tangles that straddle the edge of a resting region can't close and are pushed forever, so a grab that
-  takes cloth already pressed (out of a heap) doesn't press what's around it. (When it did, lifted
+  takes any cloth already pressed (out of a heap; decided once for the whole patch) doesn't press what's around it. (When it did, lifted
   cloths kept quivering at ~60 mm/s; resting everywhere, or nowhere, is calm.)
   The price: a heap keeps thousands of crossing pairs until it is lifted. Contacts alone let a heap
   cross itself (creases tighter than a triangle first, then along them), so test drops with a cloth

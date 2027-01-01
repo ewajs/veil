@@ -1,6 +1,7 @@
 import { buildClothModel, type ClothModel } from '../model/cloth';
 import { buildGrabPatch, type GrabPatch } from '../model/grabPatch';
 import { buildLayout, type ClothRange, type WorldLayout } from '../model/layout';
+import { UNTANGLE_GRIP_REACH, UNTANGLE_GRIP_TIME } from '../sim/untangle';
 import { packColliders, resolveCollider, type ResolvedCollider } from '../sim/colliders';
 import { packMovingPins, type PinMotion } from '../sim/pins';
 import { planSubsteps, type SubstepPlan } from '../sim/schedule';
@@ -77,6 +78,10 @@ interface Grab {
   readonly patch: GrabPatch | null;
   /** Whether the patch's offsets from the grabbed vertex have been taken (on the first substep). */
   captured: boolean;
+  /** The target at the last time it moved for good (see `UNTANGLE_GRIP_REACH`), … */
+  restedAt: Vec3;
+  /** … and how long it has stayed there, seconds of simulated time. */
+  restedFor: number;
 }
 
 /** Where the grabbed vertex goes in one substep. */
@@ -92,6 +97,8 @@ export interface SubstepGrab {
    * vertex's, at the substep's start. True on the first substep after `grab`.
    */
   readonly capture: boolean;
+  /** Whether the hand keeps still, so the cloth bunched around it is pressed (see `UNTANGLE_HELD`). */
+  readonly grips: boolean;
 }
 
 /**
@@ -289,6 +296,8 @@ export abstract class WorldCore {
       to: [...target],
       patch,
       captured: false,
+      restedAt: [...target],
+      restedFor: 0,
     };
   }
 
@@ -325,13 +334,19 @@ export abstract class WorldCore {
     const { substepDt, maxFrameDt } = this.options;
     const plan = planSubsteps(frameDt, substepDt, maxFrameDt, this.substepLimit(frameDt));
     if (plan.count === 0 || this.#cloths.length === 0) return;
+    const g = this.#grab;
+    if (g && Math.hypot(...g.to.map((x, k) => x - g.restedAt[k])) > UNTANGLE_GRIP_REACH) {
+      g.restedAt = g.to;
+      g.restedFor = 0;
+    }
     this.simulate(plan);
     this.time += plan.count * plan.dt;
     for (const c of this.#colliders) c.from = c.to;
     for (const { pins } of this.#cloths) pins.from.set(pins.to);
-    if (this.#grab) {
-      this.#grab.from = this.#grab.to;
-      this.#grab.captured = true;
+    if (g) {
+      g.from = g.to;
+      g.captured = true;
+      g.restedFor += plan.count * plan.dt;
     }
   }
 
@@ -369,6 +384,7 @@ export abstract class WorldCore {
       target: [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f],
       patch: g.patch,
       capture: s === 0 && !g.captured,
+      grips: g.restedFor >= UNTANGLE_GRIP_TIME,
     };
   }
 

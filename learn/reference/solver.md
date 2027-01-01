@@ -124,8 +124,9 @@ candidate's edge passes through, moves 1 mm along the summed directions that sho
 where the two surfaces cut (a simplified intersection contour minimization, Volino &
 Magnenat-Thalmann 2006), and skips the contacts that substep, which would hold it on the side it
 went to. A vertex in a crossing for more than 20 substeps in a row keeps each move, contacts off, for
-10 substeps, so it ends clear of the other layer. It rests where the cloth is **pressed**: vertices lying on a plane
-that faces up (for 300 substeps after) or held by a grab (120, unless the grab took it from a heap), and the layers near them, 30 substeps
+10 substeps, so it ends clear of the other layer, and leans downwards where the contour is nearly straight
+and gives no direction (unless a grab is moving). It rests where the cloth is **pressed**: vertices lying on a plane
+that faces up (for 300 substeps after) or held by a grab that keeps still (unless it took cloth from a heap), and the layers near them, 30 substeps
 less from each to the next. Crossings the rest shape already has within two edges of their triangle (at seams where
 pieces meet) are left alone. See [Self-collision](../guide/self-collision#untangling).
 

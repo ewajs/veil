@@ -3,6 +3,47 @@
 What was checked in a real browser and on which device, newest first. Unit tests run in CI; the
 browser tests (`npm run test:e2e`) run locally in headed Chrome, because CI has no GPU.
 
+## Calm hands, and knots that leave (Jan 1, 2027)
+
+Resting around a grab (the entry on pressed cloth, below) had side effects that Cloth measured: held
+chiffon got worse on the dress form (84 → 137 mm/s, with hundreds of crossings), and 5 of 37 runs kept a small
+knot shaking 5 s after letting go. Three changes: a hand presses only once it keeps still, and then as
+far as the floor does; a vertex stuck in a crossing also slides it down; and a grab that takes any
+pressed cloth counts as taking it all from a heap.
+
+Before all of it (61d6d4e), main (89cab9f) and after, on the same variations, none used to choose the
+version except the lifts, which were. M1 Pro, Chrome, on the GPU, 10 substeps per frame.
+
+| Scene                                                                  | 61d6d4e |    Main |    After |
+| ---------------------------------------------------------------------- | ------: | ------: | -------: |
+| Slip, satin and chiffon maxi pulled and held (24): speed near the hand | 90 mm/s | 67 mm/s |  16 mm/s |
+| … chiffon on the form (4)                                              |     164 |     124 |        5 |
+| … crossings while held                                                 |      17 |     173 |       90 |
+| … still shaking (> 45 mm/s) 5 s after letting go                       | 0 of 24 | 3 of 24 |  0 of 24 |
+| Hanging square pinched onto itself, held still (8): shake              | 73 mm/s | 28 mm/s |  10 mm/s |
+| Drape dropped on the floor (8): shake, 0.5–1.5 s after                 |     673 |      21 |       20 |
+| Satin shirt pulled three times (12): crossings, mean                   |    31.5 |    30.1 |      9.3 |
+| … still tangled at the end                                             | 4 of 12 | 5 of 12 |  0 of 12 |
+| … GPU time per frame                                                   |  5.0 ms |  4.5 ms |   3.6 ms |
+| Satin maxi in twice the usual breeze (12): crossings, mean             |     2.1 |     4.5 |      0.1 |
+| Drape lifted clear of the floor (12; 20 after): no crossings left      | 9 of 12 | 3 of 12 | 16 of 20 |
+| … shake, 4 s after (mean)                                              | 36 mm/s | 82 mm/s |  81 mm/s |
+
+The GPU and the CPU agree on which vertices are pressed, vertex by vertex, through grabs that move, keep
+still and take cloth off the floor (checked once, not in a test); and a straight crossing slides the same way on both, within
+0.002 mm after three frames (`e2e/agreement.e2e.ts`).
+
+Knots: 18 moments just after letting go, with a knot, on garments from Cloth. Without the slide 12 still had it
+6 s later; with it, none, and they were gone after 0.6 s on average.
+
+**Not solved:** about one lift in seven, in every version, keeps a flap poked through near the hand that
+never comes undone and shakes the cloth (190–620 mm/s). The lifts' mean shake above comes from those; the others end at 4–77 mm/s, most
+of them under 20. Held cloth keeps more crossings near the hand than 61d6d4e did, the price of lying still.
+
+Tried and dropped: sliding every crossing (tangles in held cloth two to eight times worse), sliding while
+the hand moves (holds 12 → 21 mm/s), a stronger slide, and resting near the hand for less (calm only at the
+floor's reach).
+
 ## Capsules that spin about their own axis (Dec 31, 2026)
 
 `spin` on a capsule: friction carries the cloth around with it. A snug collar on a neck that makes a

@@ -63,9 +63,10 @@ which WebKit's Metal backend miscompiles (it kept NeDO off iPhones in the Cloth 
 `radius`, a capsule's spin over the frame, then two points for the pose at the last frame and two for the new one; a plane's
 are a point and its normal, a sphere's its center twice). `params` (96 bytes) carries the substep's
 start and end fractions of the frame for blending them, and the grabbed vertex with its target,
-the size of its patch and whether this substep takes the patch's offsets. The patch itself
+the size of its patch, whether this substep takes the patch's offsets and whether the grab keeps still. The patch itself
 (`grabPatch`: each vertex's index and firmness) is written once per grab, and `grabOffsets` is filled
-by the `grabPatch` kernel on the grab's first substep.
+by the `grabPatch` kernel on the grab's first substep, which also marks the whole patch in `selfDelta` as
+taken from a heap if any of it was pressed.
 
 `params` holds one slot per substep, 256 bytes apart (WebGPU's uniform offset alignment), bound with
 a dynamic offset, so a whole frame's parameters are written with one `writeBuffer`. `ranges` works

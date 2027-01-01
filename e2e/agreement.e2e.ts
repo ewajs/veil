@@ -217,4 +217,17 @@ test.describe('GPU agrees with the CPU reference', () => {
     // Both settle into the same untangled shape (they differ while the crossing comes apart).
     expect(r.maxError).toBeLessThan(5e-3);
   });
+
+  test('stuck vertices slide their crossings down: the GPU as the CPU', async ({ page }) => {
+    await openHarness(page);
+    // Three frames in, 40 vertices are stuck; a frame later, rounding sends the two their own ways.
+    const [down, up] = await page.evaluate(async () => [
+      await window.harness!.tangle(3, [0, -1, 0]),
+      await window.harness!.tangle(3, [0, 1, 0]),
+    ]);
+    console.log('[agreement] straight crossing, 3 frames', JSON.stringify({ down, up }));
+    // Measured within 0.002 mm, and 9 mm apart depending on which way is down.
+    expect(Math.max(down.maxError, up.maxError)).toBeLessThan(2e-4);
+    expect(Math.abs(down.gpuMeanZ - up.gpuMeanZ)).toBeGreaterThan(5e-4);
+  });
 });

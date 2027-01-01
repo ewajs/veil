@@ -175,20 +175,27 @@ export function predict(
  * Grab patch (`grabPatch.wgsl`), after {@link predict}: pulls each vertex of a soft grab's patch
  * towards the grabbed vertex's target plus the offset it had from the grabbed vertex when grabbed,
  * `1 − exp(−dt · falloff / GRAB_PATCH_TIME)` of the way. On the substep that captures, the offsets
- * are taken first, from the positions at the substep's start (`prev`). Pinned vertices stay put.
+ * are taken first, from the positions at the substep's start (`prev`), and if any of the fabric was
+ * already pressed (see `pressVertex`), all of it counts as taken from a heap. Pinned vertices stay put.
  *
  * @param offsets The patch's offsets, `[x, y, z, 0]` per patch vertex, kept between substeps.
+ * @param delta Untangling moves, `[x, y, z, w]` per vertex, `w` < 0 where pressed.
  */
 export function pullGrabPatch(
   state: CpuState,
   grab: SubstepGrab,
   dt: number,
   offsets: Float32Array,
+  delta: Float32Array,
 ): void {
   const { pos, prev } = state;
   const patch = grab.patch;
   if (!patch) return;
   const c = 4 * grab.vertex;
+  if (grab.capture) {
+    const marks = [grab.vertex, ...patch.vertices].map((v) => 4 * v + 3);
+    if (marks.some((w) => delta[w] <= -1)) for (const w of marks) delta[w] = -1;
+  }
   for (let k = 0; k < patch.vertices.length; k++) {
     const o = 4 * patch.vertices[k];
     if (grab.capture) {
@@ -395,12 +402,13 @@ export function constrainVertices(
   const { pos, prev } = state;
   const { vertexParams, vertexAnchor, restState } = layout;
   const n = pos.length / 4;
+  const grips = p.grab?.grips ?? false;
   for (let i = 0; i < n; i++) {
     const o = 4 * i;
     // Held by a grab: heavier than at rest, or not free to move at all.
     const held = pos[o + 3] < HELD_SHARE * restState[o + 3];
     if (pos[o + 3] <= 0) {
-      if (self && held) pressVertex(self.delta, i, held, false, 0);
+      if (self && held) pressVertex(self.delta, i, held, grips, false, 0);
       continue;
     }
     if (self) {
@@ -439,7 +447,7 @@ export function constrainVertices(
     );
     if (self) {
       const passed = SELF_PUSH_SLOTS * i + 9;
-      pressVertex(self.delta, i, held, lies, self.push[passed]);
+      pressVertex(self.delta, i, held, grips, lies, self.push[passed]);
       self.push[passed] = 0;
     }
   }
